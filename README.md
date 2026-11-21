@@ -141,6 +141,17 @@ Ownership verification accepts the default app-server's own `HOME/.codex` when
 Default manual switches import and verify the target pool generation under the
 assignment/account locks; stale current credentials need not be applied first.
 Auth files and generation metadata are restored if verification fails before launch.
+If the selected account is already active in another instance, the status
+window offers `[W]` to swap the two active accounts. The instance manager also
+offers `[W] Swap accounts`, and `codex-instance swap default rosetta` provides
+the same operation from the command line. Both homes and active credentials
+must verify, and both running instances must have a healthy turn observer with
+no active turns. The swap stops both Desktops before changing either account,
+verifies both results, and restarts the instances only after both accounts have
+changed. A locally refreshed credential is server-verified before transfer and
+published to the pool under both account locks. A failure before verification
+restores both homes. The operation never assigns one account to two running
+instances.
 
 While the status window is open, it scans each secondary instance's own rollouts
 every five seconds and records verified quota exhaustion under that instance's

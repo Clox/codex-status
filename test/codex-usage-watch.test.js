@@ -84,9 +84,10 @@ test('status keys select an instance before an account and Esc or X cancels sele
   assert.match(keyBranch, /if \[\[ -z \$selected_instance_id \]\]; then[\s\S]*resolve-index "\$key"/);
   assert.match(keyBranch, /else[\s\S]*availability "\$selected_instance_id" "\$launcher_account"/);
   assert.match(keyBranch, /already-active\) selection_error='Account already active; no change'/);
-  assert.match(keyBranch, /in-use:\*\) selection_error="Account in use by/);
+  assert.match(keyBranch, /in-use:\*\)[\s\S]*swap_target_key=\$launcher_account[\s\S]*selection_error="Account in use by/);
   assert.match(keyBranch, /launch_instance_switch "\$selected_instance_id" "\$launcher_account"/);
-  assert.match(source, /launch_instance_switch\(\)[\s\S]*codex-instance" switch-key "\$1" "\$2"/);
+  assert.match(source, /launch_instance_switch\(\)[\s\S]*codex-instance" "\$\{3:-switch-key\}" "\$1" "\$2"/);
+  assert.match(keyBranch, /w\|W\)[\s\S]*launch_instance_switch "\$selected_instance_id" "\$swap_target_key" swap-key/);
   assert.match(source, /instance-switch\.XXXXXXXX\.log/);
   assert.match(keyBranch, /Account switch blocked: \$\{availability/);
   assert.match(keyBranch, /selection_error="Account switch blocked: \$\{availability/);

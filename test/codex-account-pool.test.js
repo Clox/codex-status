@@ -6,12 +6,13 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { locations, createInstance, readRegistry: readInstances } = require('../lib/codex-instances');
+const { locations, createInstance, instanceNamespaces, readRegistry: readInstances } = require('../lib/codex-instances');
 const { DESKTOP } = require('../lib/codex-instances');
 const { poolPaths, readPool, migrateDefault, instanceActive, provisionAccount,
   updateCredential, acquireAccountLock, snapshotPath, digest,
   deleteInstanceWithAccounts, readProvisioned, writeProvisioned, readSwitchState,
-  assertCredentialAvailable, activeCredentialState, reprovisionActive, reconcileActive } = require('../lib/codex-account-pool');
+  assertCredentialAvailable, activeCredentialState, reprovisionActive, reconcileActive,
+  swapAccounts } = require('../lib/codex-account-pool');
 const { classify } = require('../lib/codex-operation-lock');
 
 function fixture(t) {
@@ -116,6 +117,161 @@ test('B provisions through import then switch in B home; A bytes stay unchanged 
   const again = await provisionAccount('rosetta', 'key-b', f.loc, f.env, options);
   assert.equal(again.unchanged, true);
   assert.equal(calls.length, 2);
+});
+
+test('two stopped instances swap distinct active accounts without sharing a home or changing a third instance', async t => {
+  const f = fixture(t);
+  migrateDefault(f.loc, f.env);
+  const b = createInstance('rosetta', 'Rosetta', f.loc, f.env);
+  const c = createInstance('third', 'Third', f.loc, f.env);
+  const calls = [];
+  await provisionAccount('rosetta', 'key-b', f.loc, f.env,
+    { run: fakeAuthCalls(calls), processSnapshot: [] });
+  const thirdBefore = fs.readdirSync(path.dirname(c.codexHome));
+  const outcome = await swapAccounts('default', 'rosetta', f.loc, f.env,
+    { run: fakeAuthCalls(calls), processSnapshot: [], verify: async () => true });
+  assert.equal(outcome.first.accountKey, 'key-b');
+  assert.equal(outcome.second.accountKey, 'key-a');
+  const pool = readPool(f.loc);
+  const instances = readInstances(f.loc, f.env).instances;
+  assert.equal(instanceActive(instances[0], pool).accountKey, 'key-b');
+  assert.equal(instanceActive(b, pool).accountKey, 'key-a');
+  assert.deepEqual(calls.slice(-4).map(call => [call.args[0], call.home]), [
+    ['import', f.home], ['switch', f.home], ['import', b.codexHome], ['switch', b.codexHome],
+  ]);
+  assert.deepEqual(fs.readdirSync(path.dirname(c.codexHome)), thirdBefore);
+  assert.equal(readProvisioned(f.loc).instances.default['key-b'].stale, false);
+  assert.equal(readProvisioned(f.loc).instances.rosetta['key-a'].stale, false);
+  assert.deepEqual(fs.readdirSync(path.join(f.loc.cacheHome, 'codex-status'))
+    .filter(name => name.startsWith('swap-')), []);
+});
+
+test('swap rejects two instance paths that resolve to the same credential home', async t => {
+  const f = fixture(t);
+  migrateDefault(f.loc, f.env);
+  const b = createInstance('rosetta', 'Rosetta', f.loc, f.env);
+  await provisionAccount('rosetta', 'key-b', f.loc, f.env,
+    { run: fakeAuthCalls([]), processSnapshot: [] });
+  fs.rmSync(b.codexHome, { recursive: true });
+  fs.symlinkSync(f.home, b.codexHome);
+  await assert.rejects(swapAccounts('default', 'rosetta', f.loc, f.env,
+    { processSnapshot: [], verify: async () => true }), /INSTANCE_HOME_UNVERIFIED/);
+  assert.equal(instanceActive(readInstances(f.loc, f.env).instances[0], readPool(f.loc)).accountKey, 'key-a');
+});
+
+test('swap transfers server-verified local active auth and publishes it after both homes verify', async t => {
+  const f = fixture(t);
+  migrateDefault(f.loc, f.env);
+  const b = createInstance('rosetta', 'Rosetta', f.loc, f.env);
+  await provisionAccount('rosetta', 'key-b', f.loc, f.env,
+    { run: fakeAuthCalls([]), processSnapshot: [] });
+  const changed = { auth_mode: 'chatgpt', tokens: {
+    account_id: 'account-b', access_token: 'locally-refreshed-b',
+  } };
+  fs.writeFileSync(path.join(b.codexHome, 'auth.json'), JSON.stringify(changed));
+  assert.notEqual(digest(fs.readFileSync(path.join(b.codexHome, 'auth.json'))),
+    readPool(f.loc).accounts.find(value => value.accountKey === 'key-b').snapshotHash);
+  await swapAccounts('default', 'rosetta', f.loc, f.env,
+    { run: fakeAuthCalls([]), processSnapshot: [], verify: async auth =>
+      auth?.tokens?.access_token !== 'invalid' });
+  const pool = readPool(f.loc);
+  const member = pool.accounts.find(value => value.accountKey === 'key-b');
+  assert.equal(member.generation, 2);
+  assert.equal(digest(fs.readFileSync(path.join(f.home, 'auth.json'))), member.snapshotHash);
+  assert.equal(instanceActive(b, pool).accountKey, 'key-a');
+  assert.equal(readProvisioned(f.loc).instances.default['key-b'].generation, 2);
+});
+
+test('failed second half of swap restores both homes and leaves assignments and pool unchanged', async t => {
+  const f = fixture(t);
+  migrateDefault(f.loc, f.env);
+  const b = createInstance('rosetta', 'Rosetta', f.loc, f.env);
+  await provisionAccount('rosetta', 'key-b', f.loc, f.env,
+    { run: fakeAuthCalls([]), processSnapshot: [] });
+  const before = [f.home, b.codexHome].map(home => ({
+    auth: fs.readFileSync(path.join(home, 'auth.json')),
+    registry: fs.readFileSync(path.join(home, 'accounts', 'registry.json')),
+  }));
+  const poolBefore = fs.readFileSync(poolPaths(f.loc).registry);
+  let switches = 0;
+  const delegate = fakeAuthCalls([]);
+  await assert.rejects(swapAccounts('default', 'rosetta', f.loc, f.env,
+    { processSnapshot: [], verify: async () => true,
+      run: (command, args, options) => {
+        if (args[0] === 'switch' && ++switches === 2) return { status: 1 };
+        return delegate(command, args, options);
+      } }), /INSTANCE_AUTH_SWITCH_FAILED/);
+  for (const [index, home] of [f.home, b.codexHome].entries()) {
+    assert.deepEqual(fs.readFileSync(path.join(home, 'auth.json')), before[index].auth);
+    assert.deepEqual(fs.readFileSync(path.join(home, 'accounts', 'registry.json')), before[index].registry);
+  }
+  assert.deepEqual(fs.readFileSync(poolPaths(f.loc).registry), poolBefore);
+  assert.equal(instanceActive(readInstances(f.loc, f.env).instances[0], readPool(f.loc)).accountKey, 'key-a');
+  assert.equal(instanceActive(b, readPool(f.loc)).accountKey, 'key-b');
+});
+
+test('running swap stops both verified homes before auth changes and restarts both after verification', async t => {
+  const f = fixture(t);
+  migrateDefault(f.loc, f.env);
+  const b = createInstance('rosetta', 'Rosetta', f.loc, f.env);
+  await provisionAccount('rosetta', 'key-b', f.loc, f.env,
+    { run: fakeAuthCalls([]), processSnapshot: [] });
+  const a = readInstances(f.loc, f.env).instances[0];
+  for (const instance of [a, b]) {
+    const directory = instanceNamespaces(instance).state;
+    fs.mkdirSync(directory, { recursive: true });
+    fs.writeFileSync(path.join(directory, 'turn-events.json'), JSON.stringify({
+      worker: { heartbeatAtMs: Date.now() }, activeTurns: {},
+    }));
+  }
+  const entries = [a, b].map((record, index) => ({ pid: 10 + index, ppid: 1,
+    startTicks: String(10 + index), exe: DESKTOP,
+    cmdline: `${DESKTOP} --user-data-dir=${record.desktopProfile}`,
+    env: { CODEX_HOME: record.codexHome } }));
+  const operations = [];
+  const fake = fakeAuthCalls(operations);
+  await swapAccounts('default', 'rosetta', f.loc, f.env, {
+    processSnapshot: entries, verify: async () => true,
+    stop: async id => { operations.push({ stop: id }); },
+    run: (...args) => { assert.equal(operations.filter(op => op.stop).length, 2); return fake(...args); },
+    start: id => { operations.push({ start: id }); return { record: id === 'default' ? a : b }; },
+    wait: async () => {},
+  });
+  assert.deepEqual(operations.filter(op => op.stop || op.start), [
+    { stop: 'default' }, { stop: 'rosetta' }, { start: 'default' }, { start: 'rosetta' },
+  ]);
+});
+
+test('swap refuses ambiguous running home, active turn, and unverified source without changing either account', async t => {
+  const f = fixture(t);
+  migrateDefault(f.loc, f.env);
+  const b = createInstance('rosetta', 'Rosetta', f.loc, f.env);
+  await provisionAccount('rosetta', 'key-b', f.loc, f.env,
+    { run: fakeAuthCalls([]), processSnapshot: [] });
+  const a = readInstances(f.loc, f.env).instances[0];
+  const original = [a, b].map(instance => fs.readFileSync(path.join(instance.codexHome, 'auth.json')));
+  const badHome = [{ pid: 10, ppid: 1, startTicks: '10', exe: DESKTOP,
+    cmdline: `${DESKTOP} --user-data-dir=${b.desktopProfile}`,
+    env: { CODEX_HOME: path.join(f.root, 'wrong-home') } }];
+  await assert.rejects(swapAccounts('default', 'rosetta', f.loc, f.env,
+    { processSnapshot: badHome, verify: async () => true }), /INSTANCE_HOME_UNVERIFIED/);
+  const stateDir = instanceNamespaces(b).state;
+  fs.mkdirSync(stateDir, { recursive: true });
+  fs.writeFileSync(path.join(stateDir, 'turn-events.json'), JSON.stringify({
+    worker: { heartbeatAtMs: Date.now() }, activeTurns: { one: {} },
+  }));
+  const runningB = [{ ...badHome[0], env: { CODEX_HOME: b.codexHome } }];
+  await assert.rejects(swapAccounts('default', 'rosetta', f.loc, f.env,
+    { processSnapshot: runningB, verify: async () => true }), /INSTANCE_ACTIVE_TURNS:Rosetta/);
+  fs.writeFileSync(path.join(stateDir, 'turn-events.json'), JSON.stringify({
+    worker: { heartbeatAtMs: Date.now() }, activeTurns: {},
+  }));
+  await assert.rejects(swapAccounts('default', 'rosetta', f.loc, f.env,
+    { processSnapshot: [], verify: async auth => auth.tokens.account_id !== 'account-b' }),
+  /INSTANCE_SOURCE_CREDENTIAL_UNVERIFIED/);
+  assert.deepEqual([a, b].map(instance => fs.readFileSync(path.join(instance.codexHome, 'auth.json'))), original);
+  assert.equal(instanceActive(a, readPool(f.loc)).accountKey, 'key-a');
+  assert.equal(instanceActive(b, readPool(f.loc)).accountKey, 'key-b');
 });
 
 test('default can select its current pool snapshot despite B stale inactive copy', t => {
@@ -353,8 +509,8 @@ test('running reprovision refuses active turns and leaves both instances untouch
   const beforeB = fs.readFileSync(path.join(b.codexHome, 'auth.json'));
   const entries = [{ pid: 20, ppid: 1, startTicks: '20', exe: DESKTOP,
     cmdline: `${DESKTOP} --user-data-dir=${b.desktopProfile}`, env: { CODEX_HOME: b.codexHome } }];
-  fs.mkdirSync(b.runtime, { recursive: true });
-  fs.writeFileSync(path.join(b.runtime, 'turn-events.json'), JSON.stringify({
+  fs.mkdirSync(instanceNamespaces(b).state, { recursive: true });
+  fs.writeFileSync(path.join(instanceNamespaces(b).state, 'turn-events.json'), JSON.stringify({
     worker: { heartbeatAtMs: Date.now() }, activeTurns: { turn: { threadId: 'thread-b' } },
   }));
   let stopped = false;
@@ -376,8 +532,8 @@ test('running same-account reprovision restarts only the verified selected insta
   fs.writeFileSync(updated, JSON.stringify({ auth_mode: 'chatgpt', tokens: {
     account_id: 'account-b', access_token: 'new-synthetic' } }));
   updateCredential('key-b', updated, f.loc, { verified: true });
-  fs.mkdirSync(b.runtime, { recursive: true });
-  fs.writeFileSync(path.join(b.runtime, 'turn-events.json'), JSON.stringify({
+  fs.mkdirSync(instanceNamespaces(b).state, { recursive: true });
+  fs.writeFileSync(path.join(instanceNamespaces(b).state, 'turn-events.json'), JSON.stringify({
     worker: { heartbeatAtMs: Date.now() }, activeTurns: {},
   }));
   const a = readInstances(f.loc, f.env).instances[0];

@@ -130,10 +130,12 @@ base_frame=''
 raw_frame=''
 selected_instance_id=''
 export CODEX_SELECTED_INSTANCE_ID=''
+swap_target_key=''
 selection_error=''
 export CODEX_INSTANCE_SELECTION_ERROR=''
 instance_switch_pid=''
 instance_switch_log=''
+instance_switch_kind=''
 instance_switch_feedback=''
 export CODEX_INSTANCE_SWITCH_FEEDBACK=''
 attention_json='{"worthy":false,"observationKey":null}'
@@ -169,7 +171,8 @@ launch_instance_switch() {
   [[ -x $HOME/.local/bin/codex-instance ]] || return 1
   instance_switch_log=$(mktemp "$status_runtime_dir/instance-switch.XXXXXXXX.log") || return 1
   chmod 600 "$instance_switch_log"
-  setsid "$HOME/.local/bin/codex-instance" switch-key "$1" "$2" \
+  instance_switch_kind=${3:-switch-key}
+  setsid "$HOME/.local/bin/codex-instance" "${3:-switch-key}" "$1" "$2" \
     {status_lock_fd}>&- </dev/null >"$instance_switch_log" 2>&1 &
   instance_switch_pid=$!
 }
@@ -179,7 +182,11 @@ finish_instance_switch() {
   kill -0 "$instance_switch_pid" 2>/dev/null && return 0
   local result detail
   if wait "$instance_switch_pid"; then
-    instance_switch_feedback='Account switched and verified'
+    if [[ $instance_switch_kind == swap-key ]]; then
+      instance_switch_feedback='Accounts swapped and verified'
+    else
+      instance_switch_feedback='Account switched and verified'
+    fi
     copy_feedback=$instance_switch_feedback
     copy_feedback_until=$((SECONDS + 4))
   else
@@ -195,6 +202,7 @@ finish_instance_switch() {
   pending_since=0
   pending_spinner_index=0
   instance_switch_pid=''
+  instance_switch_kind=''
   rm -f -- "$instance_switch_log"
   instance_switch_log=''
   refresh_local_frame
@@ -475,6 +483,7 @@ while true; do
           else
             CODEX_SELECTED_INSTANCE_ID=$selected_instance_id
             export CODEX_SELECTED_INSTANCE_ID
+            swap_target_key=''
             selection_error=''
             CODEX_INSTANCE_SELECTION_ERROR=''
             export CODEX_INSTANCE_SELECTION_ERROR
@@ -515,9 +524,13 @@ while true; do
             refresh_local_frame
             continue
           }
+          swap_target_key=''
           case "$availability" in
             already-active) selection_error='Account already active; no change' ;;
-            in-use:*) selection_error="Account in use by ${availability#in-use:}" ;;
+            in-use:*)
+              swap_target_key=$launcher_account
+              selection_error="Account in use by ${availability#in-use:}; press W to swap accounts"
+              ;;
             available)
               if launch_instance_switch "$selected_instance_id" "$launcher_account"; then
                 pending_source_row=$source_row
@@ -530,6 +543,7 @@ while true; do
                 selected_instance_id=''
                 CODEX_SELECTED_INSTANCE_ID=''
                 export CODEX_SELECTED_INSTANCE_ID
+                swap_target_key=''
                 selection_error=''
               else
                 selection_error='Account switch could not be launched'
@@ -537,6 +551,27 @@ while true; do
               ;;
             *) selection_error="Account state unverified: ${availability//$'\n'/ }" ;;
           esac
+          CODEX_INSTANCE_SELECTION_ERROR=$selection_error
+          export CODEX_INSTANCE_SELECTION_ERROR
+          refresh_local_frame
+          last_drawn_input=''
+        fi
+        ;;
+      w|W)
+        if [[ -n $selected_instance_id && -n $swap_target_key ]]; then
+          if [[ -n $instance_switch_pid ]]; then
+            selection_error='An account switch is already running'
+          elif launch_instance_switch "$selected_instance_id" "$swap_target_key" swap-key; then
+            copy_feedback='Account swap started'
+            copy_feedback_until=$((SECONDS + 4))
+            selected_instance_id=''
+            CODEX_SELECTED_INSTANCE_ID=''
+            export CODEX_SELECTED_INSTANCE_ID
+            swap_target_key=''
+            selection_error=''
+          else
+            selection_error='Account swap could not be launched'
+          fi
           CODEX_INSTANCE_SELECTION_ERROR=$selection_error
           export CODEX_INSTANCE_SELECTION_ERROR
           refresh_local_frame
@@ -558,6 +593,7 @@ while true; do
             selected_instance_id=''
             CODEX_SELECTED_INSTANCE_ID=''
             export CODEX_SELECTED_INSTANCE_ID
+            swap_target_key=''
           else
             copy_feedback="Instance ${instance_action} failed: ${action_result//$'\n'/ }"
           fi
@@ -589,6 +625,7 @@ while true; do
           selected_instance_id=''
           CODEX_SELECTED_INSTANCE_ID=''
           export CODEX_SELECTED_INSTANCE_ID
+          swap_target_key=''
           selection_error=''
           CODEX_INSTANCE_SELECTION_ERROR=''
           export CODEX_INSTANCE_SELECTION_ERROR
@@ -653,6 +690,7 @@ while true; do
           selected_instance_id=''
           CODEX_SELECTED_INSTANCE_ID=''
           export CODEX_SELECTED_INSTANCE_ID
+          swap_target_key=''
           selection_error=''
           CODEX_INSTANCE_SELECTION_ERROR=''
           export CODEX_INSTANCE_SELECTION_ERROR

@@ -82,6 +82,10 @@ case "$1" in
       fail) echo 'EXCLUSIVE_CODEX_OPERATION_IN_PROGRESS' >&2; exit 75 ;;
       *) echo 'Account switched and verified.' ;;
     esac ;;
+  swap-key)
+    printf 'swap:%s:%s\n' "$2" "$3" >> "$TEST_CALLS"
+    sleep 0.3
+    echo 'Accounts swapped and verified.' ;;
 esac
 ''')
     (config / 'accounts.conf').write_text('\n'.join([
@@ -122,6 +126,14 @@ esac
         until(fd, b'Account in use by Rosetta')
         assert 'switch:' not in calls.read_text()
         print('PASS: same-account block names the holding instance')
+
+        os.write(fd, b'w')
+        until(fd, b'Accounts swapped and verified', seconds=8)
+        assert 'swap:default:YWxleC1rZXk' in calls.read_text()
+        print('PASS: W starts a detached swap for an occupied account')
+
+        os.write(fd, b'1')
+        until(fd, b'Selected instance: default')
 
         mode.write_text('fail')
         os.write(fd, b'1')

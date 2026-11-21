@@ -244,5 +244,19 @@ esac
     blocked = run([manager, 'availability', 'rosetta', gamma_key])
     assert blocked.returncode == 0 and blocked.stdout.strip() == 'in-use:Spadrig', blocked.stderr
     print('PASS: B beta → alpha imports newest pool generation despite A stale inactive alpha; A unchanged')
+
+    swapped = run(['node', '-e',
+                   'const {swapAccounts}=require(process.argv[1]); '
+                   'swapAccounts("default","rosetta",undefined,process.env,'
+                   '{processSnapshot:[],verify:async()=>true})'
+                   '.then(()=>process.stdout.write("swapped\\n"))'
+                   '.catch(error=>{console.error(error.message);process.exitCode=1})',
+                   str(repo / 'lib' / 'codex-account-pool.js')])
+    assert swapped.returncode == 0, swapped.stderr
+    assert state()[0]['active_account_key'] == alpha['account_key']
+    assert json.loads((home / 'auth.json').read_text())['tokens']['account_id'] == 'alpha'
+    assert json.loads((b_home / 'accounts' / 'registry.json').read_text())['active_account_key'] == by_id['gamma']['account_key']
+    assert json.loads((b_home / 'auth.json').read_text())['tokens']['account_id'] == 'gamma'
+    print('PASS: real codex-auth imports and verifies both halves of an isolated swap')
 finally:
     shutil.rmtree(root)
