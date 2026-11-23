@@ -190,28 +190,55 @@ test('stale or unverified dormant-looking data never triggers activation', async
   assert.equal(state.accounts[ACCOUNT_ID], undefined);
 });
 
-test('ranking, active account marker and weekly state do not gate a verified dormant 5H window', async () => {
+test('ranking, active account marker and unrelated AUTO blocked state do not gate verified dormant 5H', async () => {
   let calls = 0;
-  const decoratedAccount = { ...account, active: false, rank: 99, recommended: false };
   const cache = usageCache();
-  cache.accounts[ACCOUNT_ID].secondary = {
-    remainingPercent: 0,
-    usedPercent: 100,
-    resetsAt: NOW_MS / 1000 + 1,
-    windowSeconds: 604_800,
-  };
-  await runFiveHourActivationCycle({
-    accounts: [decoratedAccount],
-    usageCache: cache,
+  for (const active of [false, true]) {
+    await runFiveHourActivationCycle({
+      accounts: [{ ...account, active, rank: 99, recommended: false }],
+      usageCache: cache,
+      previousState: { auto: { phase: 'blocked' } },
+      activateAccount: async (_target, hooks) => {
+        calls += 1;
+        await hooks.beforeTurn();
+        return { activatedResetAt: NOW_MS / 1000 + 18_000 };
+      },
+      now: () => NOW_MS,
+      createAttemptId: () => `attempt-${active}`,
+    });
+  }
+  assert.equal(calls, 2);
+});
+
+test('5H READY waits for weekly quota without sending a turn', async () => {
+  const cache = usageCache();
+  cache.accounts[ACCOUNT_ID].secondary.remainingPercent = 0;
+  cache.accounts[ACCOUNT_ID].secondary.usedPercent = 100;
+  const { state } = await cycle({
+    cache,
+    previousState: { accounts: { [ACCOUNT_ID]: { phase: 'exhausted-skip' } } },
+    activateAccount: async () => { assert.fail('weekly exhausted account must not activate'); },
+  });
+  assert.equal(state.accounts[ACCOUNT_ID].phase, 'waiting-weekly');
+  assert.equal(state.accounts[ACCOUNT_ID].actionRequired, false);
+});
+
+test('fresh server proof of recovered quota releases an older exhaustion event', async () => {
+  const cache = usageCache();
+  cache.accounts[ACCOUNT_ID].rateLimitReachedTypeObserved = true;
+  cache.accounts[ACCOUNT_ID].rateLimitReachedType = null;
+  let calls = 0;
+  const { state } = await cycle({
+    cache,
+    verifiedExhaustionForAccount: () => ({ observedAtMs: NOW_MS - 60_000 }),
     activateAccount: async (_target, hooks) => {
       calls += 1;
       await hooks.beforeTurn();
       return { activatedResetAt: NOW_MS / 1000 + 18_000 };
     },
-    now: () => NOW_MS,
-    createAttemptId: () => 'attempt-independent',
   });
   assert.equal(calls, 1);
+  assert.equal(state.accounts[ACCOUNT_ID].phase, 'succeeded');
 });
 
 test('per-account observation hold skips only the matching stable identity', async () => {

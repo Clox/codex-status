@@ -56,3 +56,25 @@ test('persistent exhaustion guard fails closed without treating a percentage as 
   assert.throws(() => assertAccountNotVerifiedExhausted(stateFile, ACCOUNT_ID), /ACCOUNT_VERIFIED_EXHAUSTED/);
   assert.throws(() => assertAccountNotVerifiedExhausted(path.join(root, 'missing.json'), ACCOUNT_ID), /ACTIVATION_EXHAUSTION_STATE_UNVERIFIED/);
 });
+
+test('fresh verified quota recovery supersedes an older terminal exhaustion only with explicit server clearance', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'activation-recovery-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const stateFile = path.join(root, 'turn-events.json');
+  const now = Date.now();
+  fs.writeFileSync(stateFile, JSON.stringify({
+    exhaustions: { [ACCOUNT_ID]: verifiedExhaustion({ observedAtMs: now - 120_000 }) },
+  }));
+  const observation = at => ({ observedAtMs: at, serverObservedAtMs: at,
+    usedPercent: 0, limitWindowSeconds: 18_000, resetAfterSeconds: 18_000,
+    resetAt: at / 1000 + 18_000 });
+  const entry = { primary: { remainingPercent: 100 }, secondary: { remainingPercent: 50 },
+    rateLimitReachedTypeObserved: true, rateLimitReachedType: null,
+    observations: { primary: [observation(now - 60_000), observation(now)] },
+    refresh: { lastSuccessAt: now, errorKind: null, consecutiveFailures: 0 } };
+  const cache = { worker: { heartbeatAtMs: now }, accounts: { [ACCOUNT_ID]: entry } };
+  assert.doesNotThrow(() => assertAccountNotVerifiedExhausted(stateFile, ACCOUNT_ID, cache));
+  entry.rateLimitReachedType = { type: 'rate_limit_reached' };
+  assert.throws(() => assertAccountNotVerifiedExhausted(stateFile, ACCOUNT_ID, cache),
+    /ACCOUNT_VERIFIED_EXHAUSTED/);
+});

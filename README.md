@@ -120,6 +120,11 @@ The account table reports authentication for the pool's latest snapshot.
 The instance list distinguishes a copy proven older than the pool from an
 active credential changed locally after provisioning. `[R]` can repair an
 account while it is active in an instance.
+When a healthy turn observer reports a running turn for the instance's active
+account, a spinner appears after `running` on that instance and after `OK` in
+the account status cell. The spinner animates locally in the status window;
+stale observations, mismatched account identities, and stopped or unverified
+Desktop instances do not trigger it.
 The `ACTION REQUIRED` section lists repairs and manual continuation decisions.
 Technical warnings and resolved events appear under `[D] Diagnostics`; the
 main view shows their count. Press `[D]` again to return. AUTO still reports its

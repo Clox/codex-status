@@ -264,6 +264,30 @@ test('classifies 5H dormant only after two fresh moving full-window observations
   assert.equal(isFiveHourDormant(second.accounts['account-a'], { nowMs: NOW_MS }), true);
 });
 
+test('extra observation one second later does not erase verified dormant evidence', async () => {
+  const firstAt = NOW_MS - 60_000;
+  const first = await refreshObserved({}, observedResponse({
+    observedAtMs: firstAt,
+    primaryResetAt: firstAt / 1000 + 18_000,
+  }));
+  const second = await refreshObserved(first, observedResponse({
+    observedAtMs: NOW_MS - 1_000,
+    primaryResetAt: (NOW_MS - 1_000) / 1000 + 18_000,
+  }));
+  const third = await refreshObserved(second, observedResponse({
+    observedAtMs: NOW_MS,
+    primaryResetAt: NOW_MS / 1000 + 18_000,
+  }));
+  assert.equal(isFiveHourDormant(third.accounts['account-a'], { nowMs: NOW_MS }), true);
+  const changed = await refreshObserved(third, observedResponse({
+    observedAtMs: NOW_MS + 1_000,
+    primaryUsed: 1,
+    primaryResetAt: NOW_MS / 1000 + 18_000,
+    primaryResetAfter: 17_999,
+  }));
+  assert.equal(isFiveHourDormant(changed.accounts['account-a'], { nowMs: NOW_MS + 1_000 }), false);
+});
+
 test('fixed 5H deadline stays active even while used_percent still rounds to zero', async () => {
   const fixedResetAt = NOW_MS / 1000 + 18_000;
   const firstAt = NOW_MS - 60_000;

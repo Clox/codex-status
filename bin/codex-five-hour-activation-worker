@@ -6,6 +6,9 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { locations } = require(path.join(__dirname, '..', 'lib', 'codex-instances'));
+const { acquireAccountLock, digest, poolPaths, readPool, snapshotPath } =
+  require(path.join(__dirname, '..', 'lib', 'codex-account-pool'));
 const {
   activationHoldForAccount,
   assertQuotaActivationAllowed,
@@ -40,6 +43,7 @@ const {
 } = require(path.join(__dirname, '..', 'lib', 'codex-weekly-activation'));
 
 const codexHome = process.env.CODEX_HOME || path.join(os.homedir(), '.codex');
+const loc = locations();
 const configFile = path.join(
   process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'),
   'codex-account-switcher',
@@ -60,13 +64,46 @@ const usageRefresher = process.env.USAGE_REFRESHER ||
   configuredValue(configFile, 'USAGE_REFRESHER') ||
   path.join(os.homedir(), '.local', 'bin', 'codex-usage-refresh');
 const codexBin = process.env.CODEX_ACTIVATION_BIN || '/usr/lib/chatgpt/resources/codex';
-const lockDirectory = path.join(cacheDirectory, 'activation-locks');
+const lockDirectory = path.join(path.dirname(stateFile), 'activation-locks');
 const activationHoldsFile = defaultActivationHoldsPath();
 
 function accountsFromRegistry(registry) {
   return Array.isArray(registry.accounts)
     ? registry.accounts
     : Object.values(registry.accounts || {});
+}
+
+function activationAccounts(home = codexHome, location = loc) {
+  const pool = readPool(location);
+  let local = [];
+  try { local = accountsFromRegistry(readJson(path.join(home, 'accounts', 'registry.json'))); }
+  catch (error) { if (!pool) throw error; }
+  if (!pool) return local;
+  return pool.accounts.map(member => {
+    const matching = local.find(account =>
+      (account.chatgpt_account_id || account.accountId) === member.accountId);
+    return {
+      accountId: member.accountId,
+      accountKey: member.accountKey,
+      email: member.email,
+      plan: matching?.plan || null,
+    };
+  });
+}
+
+function credentialForAccount(account, home = codexHome, location = loc) {
+  if (!account.accountKey) return loadCredential(home, account.accountId);
+  const pool = readPool(location);
+  const member = pool?.accounts.find(value =>
+    value.accountKey === account.accountKey && value.accountId === account.accountId);
+  if (!member) throw new Error('ACCOUNT_CREDENTIAL_MISSING');
+  const bytes = fs.readFileSync(snapshotPath(poolPaths(location), member.accountKey, member.generation));
+  if (digest(bytes) !== member.snapshotHash) throw new Error('ACCOUNT_CREDENTIAL_MISSING');
+  const auth = JSON.parse(bytes);
+  if (auth?.tokens?.account_id !== member.accountId || !auth?.tokens?.access_token) {
+    throw new Error('ACCOUNT_CREDENTIAL_MISSING');
+  }
+  return auth.tokens.access_token;
 }
 
 function readOptionalState() {
@@ -118,19 +155,22 @@ function forceUsageRefresh() {
   if (result.status !== 0) throw new Error('USAGE_REFRESHER_FAILED');
 }
 
-async function activateAccount(account, accountId, accessToken, usageCache, hooks) {
-  assertAccountNotVerifiedExhausted(eventStateFile, accountId);
+async function activateAccount(account, accountId, usageCache, hooks) {
+  assertAccountNotVerifiedExhausted(eventStateFile, accountId, usageCache);
   const accountLock = acquireAccountActivationLock(lockDirectory, accountId);
+  let poolLock = null;
   let tempRoot = null;
 
   try {
+    if (account.accountKey) poolLock = acquireAccountLock(loc, account.accountKey);
+    const accessToken = credentialForAccount(account);
     tempRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-five-hour-worker-'));
     fs.chmodSync(tempRoot, 0o700);
     const privateHome = path.join(tempRoot, 'home');
     const schemaDirectory = path.join(tempRoot, 'schema');
     fs.mkdirSync(privateHome, { mode: 0o700 });
     const fetchObservation = () => fetchFreshUsageObservation({ accountId, accessToken });
-    assertAccountNotVerifiedExhausted(eventStateFile, accountId);
+    assertAccountNotVerifiedExhausted(eventStateFile, accountId, usageCache);
     generateAndCheckSchema({ codexBin, privateHome, schemaDirectory });
     const beforeFingerprint = fingerprintAuthState(codexHome);
     let activationResult = null;
@@ -141,9 +181,10 @@ async function activateAccount(account, accountId, accessToken, usageCache, hook
         accountId,
         accessToken,
         fetchObservation,
-        assertCanActivate: () => assertAccountNotVerifiedExhausted(eventStateFile, accountId),
-        runTurn: async () => {
+        assertCanActivate: before => assertAccountNotVerifiedExhausted(eventStateFile, accountId, before),
+        runTurn: async before => {
           assertQuotaActivationAllowed(accountId, activationHoldsFile);
+          assertAccountNotVerifiedExhausted(eventStateFile, accountId, before);
           await hooks.beforeTurn();
           await runIsolatedCodexTurn({
             codexBin,
@@ -165,6 +206,7 @@ async function activateAccount(account, accountId, accessToken, usageCache, hook
     return { activatedResetAt: Number.isFinite(activatedResetAt) ? activatedResetAt : null };
   } finally {
     if (tempRoot) fs.rmSync(tempRoot, { recursive: true, force: true });
+    if (poolLock) poolLock();
     releaseAccountActivationLock(accountLock);
   }
 }
@@ -176,8 +218,7 @@ async function main() {
     workerLock = acquireAccountActivationLock(lockDirectory, '__worker__');
     previousState = readOptionalState();
     forceUsageRefresh();
-    const registry = readJson(path.join(codexHome, 'accounts', 'registry.json'));
-    const accounts = accountsFromRegistry(registry);
+    const accounts = activationAccounts();
     const usageCache = readJson(usageCacheFile);
     const eventState = readJson(eventStateFile);
     const activationHolds = readActivationHolds(activationHoldsFile);
@@ -196,8 +237,7 @@ async function main() {
       persistState: async state => writeState(state),
       activateAccount: async (account, hooks) => {
         const accountId = account.chatgpt_account_id || account.accountId;
-        const accessToken = loadCredential(codexHome, accountId);
-        return activateAccount(account, accountId, accessToken, usageCache, hooks);
+        return activateAccount(account, accountId, usageCache, hooks);
       },
     });
     const succeeded = Object.values(finalState.accounts).filter(entry => entry.phase === 'succeeded').length;
@@ -220,7 +260,11 @@ async function main() {
   }
 }
 
-main().catch(error => {
-  process.stderr.write(`5H activation worker failed safely (${safeErrorKind(error)}).\n`);
-  process.exitCode = 1;
-});
+if (require.main === module) {
+  main().catch(error => {
+    process.stderr.write(`5H activation worker failed safely (${safeErrorKind(error)}).\n`);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { activationAccounts, credentialForAccount };

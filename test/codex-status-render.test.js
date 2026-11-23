@@ -4,10 +4,12 @@ require('./test-isolation');
 const assert = require('node:assert/strict');
 const test = require('node:test');
 const {
+  instanceWorking,
   normalizeAccountRow,
   recommendationLines,
   renderAccountTableRow,
   statusLabel,
+  WORK_SPINNER,
 } = require('../lib/codex-status-render');
 const { rankAccounts, recommendAccount } = require('../lib/codex-account-ranking');
 
@@ -66,6 +68,44 @@ function render(row, { pending = false } = {}) {
     pending,
   });
 }
+
+test('work indicator requires a live verified instance and a matching active turn identity', () => {
+  const instance = { roots: [{ pid: 1 }], verifiedRoots: [{ pid: 1 }] };
+  const active = { accountId: 'account-c', accountKey: 'key-c' };
+  const turn = { state: 'running', threadId: 'thread', turnId: 'turn',
+    accountId: 'account-c', accountKey: 'key-c' };
+  const events = { worker: { heartbeatAtMs: NOW_MS }, activeTurns: { one: turn } };
+  assert.equal(instanceWorking(instance, active, events, NOW_MS), true);
+  assert.equal(instanceWorking({ ...instance, roots: [] }, active, events, NOW_MS), false);
+  assert.equal(instanceWorking({ ...instance, verifiedRoots: [] }, active, events, NOW_MS), false);
+  assert.equal(instanceWorking(instance, active, { ...events, worker: { heartbeatAtMs: 0 } }, NOW_MS), false);
+  assert.equal(instanceWorking(instance, active, { ...events, activeTurns: {
+    one: { ...turn, accountId: 'another' },
+  } }, NOW_MS), false);
+  assert.equal(instanceWorking(instance, active, { ...events, activeTurns: {
+    one: { ...turn, accountKey: 'another' },
+  } }, NOW_MS), false);
+  assert.equal(instanceWorking(instance, active, { ...events, activeTurns: {
+    one: { ...turn, state: 'completed' },
+  } }, NOW_MS), false);
+});
+
+test('verified working OK cell has a spinner while error and pending states keep their status', () => {
+  const row = normalize({
+    account: { account_key: 'key-c', chatgpt_account_id: 'account-c', email: 'account-c@example.com' },
+    serverEntry: {
+      primary: { remainingPercent: 80, resetsAt: NOW_MS / 1000 + 3600 },
+      secondary: { remainingPercent: 70, resetsAt: NOW_MS / 1000 + 86400 },
+      refresh: { lastSuccessAt: NOW_MS, lastAttemptAt: NOW_MS, errorKind: null, consecutiveFailures: 0 },
+    },
+  });
+  const ranked = rankAccounts([row], { nowMs: NOW_MS })[0];
+  assert.equal(statusLabel(ranked), 'OK');
+  assert.match(render({ ...ranked, working: true }), new RegExp(`OK${WORK_SPINNER}`));
+  assert.doesNotMatch(render({ ...ranked, working: false }), new RegExp(WORK_SPINNER));
+  assert.doesNotMatch(render({ ...ranked, working: true }, { pending: 'WAIT/' }), new RegExp(WORK_SPINNER));
+  assert.doesNotMatch(render({ ...ranked, working: true, verifiedExhausted: true }), new RegExp(WORK_SPINNER));
+});
 
 test('repair followed by fresh refresh uses server usage despite missing registry last_usage', () => {
   const account = {

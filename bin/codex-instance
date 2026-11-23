@@ -12,7 +12,7 @@ const {
 } = require(path.join(__dirname, '..', 'lib', 'codex-instances'));
 const { readPool, migrateDefault, instanceActive, provisionAccount, poolPaths,
   accountLockPath, recordRelease, deleteInstanceWithAccounts, assignments,
-  assertCredentialAvailable, activeCredentialState, reprovisionActive, reconcileActive,
+  accountHolder, assertCredentialAvailable, activeCredentialState, reprovisionActive, reconcileActive,
   swapAccounts } = require(path.join(__dirname, '..', 'lib', 'codex-account-pool'));
 
 const loc = locations();

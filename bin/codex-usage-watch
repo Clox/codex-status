@@ -113,6 +113,8 @@ pending_spinner_index=0
 pending_spinner_frames=('WAIT/' 'WAIT─' 'WAIT\' 'WAIT|')
 auto_spinner_frames=('/' '-' '\' '|')
 auto_spinner_index=0
+work_spinner_frames=('⠋' '⠙' '⠹' '⠸' '⠼' '⠴' '⠦' '⠧' '⠇' '⠏')
+work_spinner_index=0
 key_map=''
 last_background_refresh=-10
 last_instance_observe=-5
@@ -184,6 +186,13 @@ finish_instance_switch() {
   if wait "$instance_switch_pid"; then
     if [[ $instance_switch_kind == swap-key ]]; then
       instance_switch_feedback='Accounts swapped and verified'
+      selected_instance_id=''
+      CODEX_SELECTED_INSTANCE_ID=''
+      export CODEX_SELECTED_INSTANCE_ID
+      swap_target_key=''
+      selection_error=''
+      CODEX_INSTANCE_SELECTION_ERROR=''
+      export CODEX_INSTANCE_SELECTION_ERROR
     else
       instance_switch_feedback='Account switched and verified'
     fi
@@ -193,6 +202,11 @@ finish_instance_switch() {
     result=$?
     detail=$(tail -n 2 "$instance_switch_log" | tr '\n' ' ')
     instance_switch_feedback="Account switch failed (${result}): ${detail:-UNKNOWN}"
+    if [[ $instance_switch_kind == swap-key ]]; then
+      selection_error="Account swap blocked: ${detail:-UNKNOWN}"
+      CODEX_INSTANCE_SELECTION_ERROR=$selection_error
+      export CODEX_INSTANCE_SELECTION_ERROR
+    fi
     copy_feedback=$instance_switch_feedback
     copy_feedback_until=$((SECONDS + 8))
   fi
@@ -255,6 +269,7 @@ draw_current_frame() {
     display_frame=${display_frame//WAIT\//${pending_spinner_frames[$pending_spinner_index]}}
   fi
   display_frame=${display_frame//AUTO_SPINNER/${auto_spinner_frames[$auto_spinner_index]}}
+  display_frame=${display_frame//⠋/${work_spinner_frames[$work_spinner_index]}}
   read_terminal_size
   if ((!paused_rendering || force_draw)) && { [[ $display_frame != "$last_drawn_input" ]] ||
       [[ $terminal_rows != "$last_drawn_rows" ]] ||
@@ -464,6 +479,9 @@ while true; do
   if ((!paused_rendering)) && [[ $base_frame == *AUTO_SPINNER* ]]; then
     auto_spinner_index=$(((auto_spinner_index + 1) % ${#auto_spinner_frames[@]}))
   fi
+  if ((!paused_rendering)) && [[ $base_frame == *⠋* ]]; then
+    work_spinner_index=$(((work_spinner_index + 1) % ${#work_spinner_frames[@]}))
+  fi
 
   key=''
   if IFS= read -rsn 1 -t 0.2 key </dev/tty; then
@@ -564,14 +582,16 @@ while true; do
           elif launch_instance_switch "$selected_instance_id" "$swap_target_key" swap-key; then
             copy_feedback='Account swap started'
             copy_feedback_until=$((SECONDS + 4))
-            selected_instance_id=''
-            CODEX_SELECTED_INSTANCE_ID=''
-            export CODEX_SELECTED_INSTANCE_ID
-            swap_target_key=''
-            selection_error=''
+            selection_error='Checking swap safety…'
           else
             selection_error='Account swap could not be launched'
           fi
+          CODEX_INSTANCE_SELECTION_ERROR=$selection_error
+          export CODEX_INSTANCE_SELECTION_ERROR
+          refresh_local_frame
+          last_drawn_input=''
+        elif [[ -n $selected_instance_id ]]; then
+          selection_error='Choose an account used by another instance before pressing W'
           CODEX_INSTANCE_SELECTION_ERROR=$selection_error
           export CODEX_INSTANCE_SELECTION_ERROR
           refresh_local_frame
@@ -658,6 +678,7 @@ while true; do
             frozen_frame=${frozen_frame//WAIT\//${pending_spinner_frames[$pending_spinner_index]}}
           fi
           frozen_frame=${frozen_frame//AUTO_SPINNER/${auto_spinner_frames[$auto_spinner_index]}}
+          frozen_frame=${frozen_frame//⠋/${work_spinner_frames[$work_spinner_index]}}
           draw_frame "$frozen_frame"
         fi
         ;;
@@ -672,6 +693,7 @@ while true; do
           copy_frame=${copy_frame//WAIT\//${pending_spinner_frames[$pending_spinner_index]}}
         fi
         copy_frame=${copy_frame//AUTO_SPINNER/${auto_spinner_frames[$auto_spinner_index]}}
+        copy_frame=${copy_frame//⠋/${work_spinner_frames[$work_spinner_index]}}
         if printf '%s' "$copy_frame" | "$(dirname -- "$0")/codex-status-copy"; then
           copy_feedback='Status copied'
         else

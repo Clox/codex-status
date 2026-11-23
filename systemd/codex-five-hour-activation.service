@@ -14,6 +14,7 @@ PrivateDevices=true
 ProtectSystem=strict
 ProtectHome=read-only
 ReadWritePaths=%h/.cache/codex-account-switcher
+ReadWritePaths=%h/.config/codex-status/account-pool/account-locks
 RestrictSUIDSGID=true
 StandardOutput=journal
 StandardError=journal

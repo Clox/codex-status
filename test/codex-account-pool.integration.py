@@ -86,10 +86,16 @@ try:
     manager = str(repo / 'bin' / 'codex-instance')
     created = run([manager, 'create', 'rosetta', 'Rosetta'])
     assert created.returncode == 0, created.stderr
+    migrated = run([manager, 'pool-migrate'])
+    assert migrated.returncode == 0, migrated.stderr
+    alpha_key = base64.urlsafe_b64encode(alpha['account_key'].encode()).decode().rstrip('=')
+    missing_swap = run([manager, 'swap-key', 'rosetta', alpha_key])
+    assert missing_swap.returncode != 0 and 'SWAP_TARGET_NOT_IN_USE' in missing_swap.stderr, missing_swap.stderr
+    assert protected_hashes() == before
+    print('PASS: real swap-key resolves holder and rejects an unoccupied account without mutation')
     blocked_key = base64.urlsafe_b64encode(beta['account_key'].encode()).decode().rstrip('=')
     blocked = run([manager, 'switch-key', 'rosetta', blocked_key])
     assert blocked.returncode != 0 and 'ACCOUNT_IN_USE_BY:Spadrig' in blocked.stderr, blocked.stderr
-    alpha_key = base64.urlsafe_b64encode(alpha['account_key'].encode()).decode().rstrip('=')
     b_home = root / 'data' / 'codex-status' / 'instances' / 'rosetta' / 'codex-home'
     status_lock = root / 'status.lock'
     switch_log = root / 'instance-switch.log'

@@ -44,6 +44,13 @@ test('switch spinner uses a cheap five-fps UI tick independent of collection and
   assert.doesNotMatch(source, /launch_usage_refresh[\s\S]{0,160}pending_spinner_index/);
 });
 
+test('working spinner animates locally without extra collection and freezes while paused', () => {
+  assert.match(source, /work_spinner_frames=\('⠋' '⠙'/);
+  assert.match(source, /display_frame=\$\{display_frame\/\/⠋\/\$\{work_spinner_frames\[\$work_spinner_index\]\}\}/);
+  assert.match(source, /if \(\(!paused_rendering\)\) && \[\[ \$base_frame == \*⠋\* \]\]; then\s+work_spinner_index=/);
+  assert.match(source, /copy_frame=\$\{copy_frame\/\/⠋\/\$\{work_spinner_frames\[\$work_spinner_index\]\}\}/);
+});
+
 test('startup renders cached or loading state before asynchronous local collection', () => {
   const initialDraw = source.indexOf('draw_current_frame\nsignal_launcher_ready\nstart_local_collection');
   assert.notEqual(initialDraw, -1);

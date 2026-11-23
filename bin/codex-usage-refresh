@@ -43,19 +43,16 @@ function accountsFromRegistry(registry) {
     : Object.values(registry.accounts || {});
 }
 
+function accountsForUsage() {
+  if (process.env.CODEX_USAGE_CREDENTIAL_SOURCE !== 'local') {
+    const pool = readPool(locations());
+    if (pool) return pool.accounts.map(member => ({ accountId: member.accountId }));
+  }
+  return accountsFromRegistry(readJson(registryPath));
+}
+
 function credentialsByAccountId() {
   const credentials = new Map();
-  const directory = path.join(codexHome, 'accounts');
-  for (const filename of fs.readdirSync(directory).filter(name => name.endsWith('.auth.json'))) {
-    try {
-      const auth = readJson(path.join(directory, filename));
-      if (auth?.tokens?.account_id && auth?.tokens?.access_token) {
-        credentials.set(auth.tokens.account_id, auth.tokens.access_token);
-      }
-    } catch {
-      // A concurrent credential update is retried at the next scheduled refresh.
-    }
-  }
   if (process.env.CODEX_USAGE_CREDENTIAL_SOURCE !== 'local') {
     const loc = locations();
     const pool = readPool(loc);
@@ -68,6 +65,18 @@ function credentialsByAccountId() {
         }
         credentials.set(member.accountId, auth.tokens.access_token);
       }
+      return credentials;
+    }
+  }
+  const directory = path.join(codexHome, 'accounts');
+  for (const filename of fs.readdirSync(directory).filter(name => name.endsWith('.auth.json'))) {
+    try {
+      const auth = readJson(path.join(directory, filename));
+      if (auth?.tokens?.account_id && auth?.tokens?.access_token) {
+        credentials.set(auth.tokens.account_id, auth.tokens.access_token);
+      }
+    } catch {
+      // A concurrent credential update is retried at the next scheduled refresh.
     }
   }
   return credentials;
@@ -187,9 +196,8 @@ async function main() {
       return;
     }
     try {
-      const registry = readJson(registryPath);
       const cache = await refreshUsageCache({
-        accounts: accountsFromRegistry(registry),
+        accounts: accountsForUsage(),
         credentialsByAccountId: credentialsByAccountId(),
         previousCache,
         fetchUsage,

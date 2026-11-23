@@ -24,9 +24,11 @@ const {
 } = require(path.join(__dirname, '..', 'lib', 'codex-auth-repair'));
 const {
   accountIdentifiers,
+  instanceWorking,
   normalizeAccountRow,
   renderAccountTableRow,
   statusLabel,
+  WORK_SPINNER,
 } = require(path.join(__dirname, '..', 'lib', 'codex-status-render'));
 const { quotaAvailabilitySnapshot } = require(path.join(__dirname, '..', 'lib', 'codex-quota-transition'));
 const {
@@ -269,21 +271,25 @@ for (const [lineIndex, visible] of visibleLines.entries()) {
 let instanceView = null;
 let instanceViewError = null;
 const activeAccountKeys = new Set();
+const workingAccountIds = new Set();
+const workingInstanceIds = new Set();
 const secondaryExhaustedAccountIds = new Set();
 try {
   const loc = instanceLocations();
   const pool = readPool(loc);
   const registry = readInstanceRegistry(loc);
+  const running = runningInstances(registry);
   const activeByInstance = new Map();
-  for (const instance of registry.instances) {
+  for (const instance of running) {
     let active;
     try { active = instanceActive(instance, pool); }
     catch { active = { accountKey: 'unverified' }; }
     activeByInstance.set(instance.instanceId, active);
     if (active?.accountKey && active.accountKey !== 'unverified') activeAccountKeys.add(active.accountKey);
+    let observed = instance.instanceId === 'default' ? eventState : null;
     if (instance.instanceId !== 'default' && active?.accountId) {
       try {
-        const observed = JSON.parse(fs.readFileSync(path.join(instance.runtime, 'state', 'turn-events.json'), 'utf8'));
+        observed = JSON.parse(fs.readFileSync(path.join(instance.runtime, 'state', 'turn-events.json'), 'utf8'));
         const exhaustion = observed.exhaustions?.[active.accountId];
         if (observerHealth(observed, nowMs).healthy && exhaustion?.verified === true &&
             exhaustion.accountId === active.accountId && exhaustion.threadIdentityVerified === true &&
@@ -292,8 +298,12 @@ try {
         }
       } catch {}
     }
+    if (instanceWorking(instance, active, observed, nowMs)) {
+      workingInstanceIds.add(instance.instanceId);
+      workingAccountIds.add(active.accountId);
+    }
   }
-  instanceView = { loc, pool, registry, activeByInstance };
+  instanceView = { loc, pool, registry, running, activeByInstance };
 } catch (error) { instanceViewError = error; }
 
 const switchState = [displaySwitchState(readSwitchState(), nowMs), readPoolSwitchState(instanceLocations())]
@@ -307,6 +317,7 @@ const shownRows = sourceRows.map(row => ({
   ...row,
   active: verifiedActiveAccountId ? row.accountId === verifiedActiveAccountId : row.active,
   usedByInstance: Boolean(row.accountKey && activeAccountKeys.has(row.accountKey)),
+  working: Boolean(row.accountId && workingAccountIds.has(row.accountId)),
   verifiedExhausted: row.verifiedExhausted || secondaryExhaustedAccountIds.has(row.accountId),
 }));
 const rankedRows = rankingEnabled
@@ -502,7 +513,8 @@ for (const row of rankedRows) {
     activationLine.replace(' / ACTION REQUIRED', ''),
     { subject: row.label, errorKind: activation.errorKind, state: activation.phase,
       timestamp: activation.updatedAtMs || activation.failedAtMs,
-      disposition: activation.phase === 'cooldown' ? 'waiting/retry' : 'historical activation attempt' });
+      disposition: ['cooldown', 'waiting-weekly'].includes(activation.phase)
+        ? 'waiting/retry' : 'historical activation attempt' });
 }
 for (const [key, block] of Object.entries(autoContinueState.candidateBlocks || {})) {
   const current = pendingCandidateKeys.has(key);
@@ -671,8 +683,7 @@ let instancesSection;
 let accountSelectionLines = [];
 try {
   if (instanceViewError) throw instanceViewError;
-  const { loc, pool, registry, activeByInstance } = instanceView;
-  const instances = runningInstances(registry);
+  const { loc, pool, running: instances, activeByInstance } = instanceView;
   const exhaustedAccountKeys = new Set(rankedRows
     .filter(row => row.accountKey && statusLabel(row) === 'EXHAU')
     .map(row => row.accountKey));
@@ -688,7 +699,8 @@ try {
         credential?.kind === 'local-snapshot-behind-active' ? ' · active credential published; local account snapshot differs' :
         credential?.stale ? ' · credentials unverified' : '';
       const turns = instance.instanceId === 'default' && activeTurns.length ? ` · ${activeTurns.length} turns` : '';
-      const line = `${index + 1}  ${instance.displayName} · ${account} · ${instance.roots.length ? 'running' : 'stopped'}${turns}${stale}` +
+      const work = workingInstanceIds.has(instance.instanceId) ? ` ${WORK_SPINNER}` : '';
+      const line = `${index + 1}  ${instance.displayName} · ${account} · ${instance.roots.length ? 'running' : 'stopped'}${work}${turns}${stale}` +
         `${instance.enabled ? '' : ' · disabled'}`;
       const activeCredentialProblem = active?.accountKey === 'unverified' ||
         credential?.kind === 'ambiguous' || credential?.kind === 'instance-behind-pool';

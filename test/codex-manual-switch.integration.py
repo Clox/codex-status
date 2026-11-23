@@ -43,6 +43,7 @@ with tempfile.TemporaryDirectory(prefix='codex-manual-switch-') as directory:
     mode.write_text('stale')
     calls = home / 'calls'
     calls.write_text('')
+    swap_block = home / 'swap-block'
     (cache / 'status-raw-frame.txt').write_text('cached frame\n')
     executable(tools / 'auth', '#!/bin/sh\nexit 1\n')
     executable(tools / 'usage', '#!/bin/sh\nexit 0\n')
@@ -85,6 +86,10 @@ case "$1" in
   swap-key)
     printf 'swap:%s:%s\n' "$2" "$3" >> "$TEST_CALLS"
     sleep 0.3
+    if [ -f "$TEST_SWAP_BLOCK" ]; then
+      echo 'INSTANCE_ACTIVE_TURNS:Rosetta' >&2
+      exit 1
+    fi
     echo 'Accounts swapped and verified.' ;;
 esac
 ''')
@@ -110,12 +115,14 @@ esac
                           XDG_DATA_HOME=str(home / '.local' / 'share'),
                           TERM='xterm', XDG_SESSION_TYPE='wayland',
                           TEST_MODE=str(mode), TEST_CALLS=str(calls),
+                          TEST_SWAP_BLOCK=str(swap_block),
                           PATH=f'{tools}:{os.environ["PATH"]}')
         os.execv(str(REPO / 'bin' / 'codex-usage-watch'), ['codex-usage-watch'])
     try:
         until(fd, b'INSTANCES:')
         os.write(fd, b'1')
         until(fd, b'Selected instance: default')
+        time.sleep(0.5)
         os.write(fd, b'1')
         until(fd, b'CREDENTIAL_REPROVISION_NEEDED:Spadrig')
         assert 'switch:' not in calls.read_text()
@@ -127,7 +134,13 @@ esac
         assert 'switch:' not in calls.read_text()
         print('PASS: same-account block names the holding instance')
 
-        os.write(fd, b'w')
+        swap_block.touch()
+        os.write(fd, b'W')
+        blocked_frame = until(fd, b'Account swap blocked: INSTANCE_ACTIVE_TURNS:Rosetta', seconds=8)
+        assert b'Selected instance: default' in blocked_frame
+        assert 'swap:default:YWxleC1rZXk' in calls.read_text()
+        swap_block.unlink()
+        os.write(fd, b'W')
         until(fd, b'Accounts swapped and verified', seconds=8)
         assert 'swap:default:YWxleC1rZXk' in calls.read_text()
         print('PASS: W starts a detached swap for an occupied account')

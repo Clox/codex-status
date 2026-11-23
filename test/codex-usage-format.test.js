@@ -113,6 +113,17 @@ test('activation failures and dead worker are visible without changing usage qua
   assert.equal(activationWorkerProblem({ enabled: true, healthy: true }), null);
 });
 
+test('weekly wait and pre-turn retry appear as quiet activation diagnostics', () => {
+  const waiting = activationProblemLine({ label: 'Ogggan' }, { phase: 'waiting-weekly' });
+  assert.match(waiting, /5H ACTIVATION WAITING: Ogggan.*weekly-kvoten/);
+  assert.doesNotMatch(waiting, /ACTION REQUIRED|ERROR/);
+  const retry = activationProblemLine({ label: 'Ogggan' }, {
+    phase: 'cooldown', errorKind: 'ACCOUNT_NOT_FIVE_HOUR_DORMANT',
+    cooldownUntilMs: Date.now() + 60_000,
+  });
+  assert.match(retry, /Nästa försök tidigast/);
+});
+
 test('activation auth-state diagnostics expose only normalized changed field names', () => {
   const line = activationProblemLine({ label: 'Account A' }, {
     phase: 'blocked',
