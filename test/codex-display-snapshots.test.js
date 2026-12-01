@@ -256,7 +256,7 @@ test('account rows mark every instance-active account in bold and leave unused a
   fs.writeFileSync(updated, JSON.stringify({ tokens: { account_id: 'account-b', access_token: 'new' } }));
   updateCredential('key-b', updated, loc, { verified: true });
   assert.match(renderStatus(root, env, inputFile).stdout,
-    /Rosetta · b@example\.test · stopped · credentials unverified/);
+    /Rosetta · b@example\.test · stopped · credential copies differ/);
 });
 
 test('observer captures candidate display metadata at creation and preserves it after sources disappear', t => {

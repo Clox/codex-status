@@ -125,3 +125,31 @@ test('SIGTERM during codex-auth-repair --hold leaves no exclusive lock', async t
   await new Promise(resolve => child.on('close', resolve));
   assert.equal(fs.existsSync(lock), false);
 });
+
+test('manual priority waits for the owner and blocks new background work', async t => {
+  const { acquireWithPriority } = require('../lib/codex-operation-lock');
+  const { spawnSync } = require('node:child_process');
+  const lock = fixture(t);
+  const release = acquireOperationLock(lock);
+  const waiting = acquireWithPriority(lock, process.pid, 3000);
+  assert.equal(classify(`${lock}.priority`), 'live');
+  release();
+  const background = spawnSync(process.execPath, ['-e',
+    `require(${JSON.stringify(helper)}).acquireOperationLock(process.argv[1])`, lock]);
+  assert.notEqual(background.status, 0);
+  assert.match(background.stderr.toString(), /EXCLUSIVE_CODEX_OPERATION_IN_PROGRESS/);
+  const generation = await waiting;
+  assert.equal(fs.existsSync(`${lock}.priority`), false);
+  require('../lib/codex-operation-lock').lockedTransaction('release', lock, process.pid, generation);
+  acquireThenRelease(lock);
+});
+
+test('manual timeout clears priority without releasing the active operation', async t => {
+  const { acquireWithPriority } = require('../lib/codex-operation-lock');
+  const lock = fixture(t);
+  const release = acquireOperationLock(lock);
+  await assert.rejects(acquireWithPriority(lock, process.pid, 0), /EXCLUSIVE_CODEX_OPERATION_IN_PROGRESS/);
+  assert.equal(fs.existsSync(`${lock}.priority`), false);
+  assert.equal(classify(lock), 'live');
+  release();
+});

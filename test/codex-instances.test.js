@@ -263,3 +263,28 @@ test('default inherits home only from its own app-server; canonical aliases work
   entries.find(p => p.pid === 21).env = { HOME: env.HOME };
   assert.deepEqual(ownedRoots(b, entries), []);
 });
+
+test('opening Desktop allows a separate CLI server in the same home but rejects a conflicting profile owner', async t => {
+  const { env, loc } = fixture(t);
+  const record = readRegistry(loc, env).instances[0];
+  fs.mkdirSync(record.codexHome, { recursive: true });
+  fs.mkdirSync(record.desktopProfile, { recursive: true });
+  const cli = { pid: 123, ppid: 1, startTicks: '100',
+    exe: '/usr/lib/chatgpt/resources/codex', cmdline: 'codex app-server --listen stdio://',
+    env: { CODEX_HOME: record.codexHome } };
+  let launched = false;
+  const result = await openInstance('default', loc, env, {
+    snapshot: () => [cli],
+    start: () => startInstance('default', loc, env, { entries: [cli], run: () => {
+      launched = true; return { status: 0 };
+    } }),
+    wait: async () => ({ pid: 456, startTicks: '200' }),
+  });
+  assert.equal(launched, true);
+  assert.equal(result.action, 'started');
+  await assert.rejects(openInstance('default', loc, env, {
+    snapshot: () => [{ ...cli, env: { CODEX_HOME: '/wrong',
+      CODEX_ELECTRON_USER_DATA_PATH: record.desktopProfile } }],
+    start: () => assert.fail('must not launch over a conflicting profile'),
+  }), /INSTANCE_HOME_UNVERIFIED/);
+});

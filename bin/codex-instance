@@ -35,7 +35,7 @@ function showList() {
     const stale = credential?.kind === 'instance-behind-pool' ? ' · credentials behind pool' :
       credential?.kind === 'local-auth-unpublished' ? ' · local credentials unpublished' :
       credential?.kind === 'local-snapshot-behind-active' ? ' · active credential published; local snapshot differs' :
-      credential?.stale ? ' · credentials unverified' : '';
+      credential?.stale ? ` · credential copies differ (local v${credential.generation ?? '?'}, pool v${credential.poolGeneration}); I → R to verify` : '';
     stdout.write(`${index + 1}  ${instance.displayName} (${instance.instanceId}) · ` +
       `${account} · ${instance.roots.length ? 'running' : 'stopped'}${stale}${instance.enabled ? '' : ' · disabled'}\n`);
   }

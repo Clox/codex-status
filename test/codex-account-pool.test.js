@@ -839,3 +839,33 @@ test('switch publishes a verified credential refreshed during codex-auth switch'
   assert.equal(activeCredentialState(selected, instanceActive(selected, readPool(f.loc)), readPool(f.loc), f.loc).kind,
     'local-snapshot-behind-active');
 });
+
+test('ambiguous local credentials can be reconciled only after server verification', async t => {
+  const f = fixture(t);
+  migrateDefault(f.loc, f.env);
+  const selected = readInstances(f.loc, f.env).instances[0];
+  const authPath = path.join(selected.codexHome, 'auth.json');
+  fs.writeFileSync(authPath, JSON.stringify({ tokens: {
+    account_id: 'account-a', access_token: 'locally-refreshed',
+  } }));
+  writeProvisioned(f.loc, { version: 1, instances: {} });
+  const pool = readPool(f.loc);
+  assert.equal(activeCredentialState(selected, instanceActive(selected, pool), pool, f.loc).kind, 'ambiguous');
+  await assert.rejects(reconcileActive('default', f.loc, f.env, {
+    processSnapshot: [], verify: async () => false,
+  }), /LOCAL_CREDENTIAL_NOT_VERIFIED/);
+  assert.deepEqual(readPool(f.loc), pool);
+  await assert.rejects(reconcileActive('default', f.loc, f.env, {
+    processSnapshot: [], verify: async () => {
+      fs.appendFileSync(authPath, ' ');
+      return true;
+    },
+  }), /INSTANCE_CREDENTIAL_CHANGED_DURING_RECONCILIATION/);
+  assert.deepEqual(readPool(f.loc), pool);
+  await reconcileActive('default', f.loc, f.env, {
+    processSnapshot: [], verify: async (auth, id) => auth.tokens.account_id === id,
+  });
+  const after = readPool(f.loc);
+  assert.equal(activeCredentialState(selected, instanceActive(selected, after), after, f.loc).kind,
+    'local-snapshot-behind-active');
+});

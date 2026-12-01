@@ -450,7 +450,7 @@ while true; do
     collector_tick=$((collector_tick + 1))
   fi
   finish_instance_switch
-  if [[ -z $collector_pid ]] && ((collector_tick >= 10)); then
+  if [[ -z $instance_switch_pid && -z $collector_pid ]] && ((collector_tick >= 10)); then
     start_local_collection
     collector_tick=0
   fi
@@ -615,7 +615,10 @@ while true; do
             export CODEX_SELECTED_INSTANCE_ID
             swap_target_key=''
           else
-            copy_feedback="Instance ${instance_action} failed: ${action_result//$'\n'/ }"
+            selection_error="Instance ${instance_action} failed: ${action_result//$'\n'/ }"
+            CODEX_INSTANCE_SELECTION_ERROR=$selection_error
+            export CODEX_INSTANCE_SELECTION_ERROR
+            copy_feedback=$selection_error
           fi
           copy_feedback_until=$((SECONDS + 5))
           refresh_local_frame

@@ -47,22 +47,11 @@ cleanup_operation() {
 }
 
 acquire_operation_lock() {
-  local attempt result
-  for ((attempt = 0; attempt < 25; attempt++)); do
-    if operation_lock_generation=$(node "$operation_lock_helper" acquire "$operation_lock_dir" "$operation_pid"); then
-      trap cleanup_operation EXIT
-      return 0
-    else
-      result=$?
-      if ((result != 75)); then
-        printf 'Codex operationslåset kunde inte verifieras säkert. Kontobytet avbröts.\n' >&2
-        exit 75
-      fi
-    fi
-    sleep 0.2
-  done
-  notify-send 'Codex-kontobyte stoppat' 'En annan exklusiv Codex-operation pågår fortfarande. Försök igen när den är klar.' 2>/dev/null || true
-  printf 'En annan exklusiv Codex-operation pågår fortfarande. Kontobytet avbröts.\n' >&2
+  if operation_lock_generation=$(node "$operation_lock_helper" acquire-priority "$operation_lock_dir" "$operation_pid"); then
+    trap cleanup_operation EXIT
+    return 0
+  fi
+  printf 'Kontobytet kunde inte få exklusiv åtkomst inom väntetiden. Pågående arbete lämnas orört.\n' >&2
   exit 75
 }
 

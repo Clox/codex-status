@@ -697,7 +697,7 @@ try {
       const stale = credential?.kind === 'instance-behind-pool' ? ' · credentials behind pool (I → P to apply)' :
         credential?.kind === 'local-auth-unpublished' ? ' · local credentials unpublished (I → R to reconcile)' :
         credential?.kind === 'local-snapshot-behind-active' ? ' · active credential published; local account snapshot differs' :
-        credential?.stale ? ' · credentials unverified' : '';
+        credential?.stale ? ` · credential copies differ (local v${credential.generation ?? '?'}, pool v${credential.poolGeneration}); I → R to verify` : '';
       const turns = instance.instanceId === 'default' && activeTurns.length ? ` · ${activeTurns.length} turns` : '';
       const work = workingInstanceIds.has(instance.instanceId) ? ` ${WORK_SPINNER}` : '';
       const line = `${index + 1}  ${instance.displayName} · ${account} · ${instance.roots.length ? 'running' : 'stopped'}${work}${turns}${stale}` +

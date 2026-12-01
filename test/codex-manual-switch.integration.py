@@ -76,6 +76,7 @@ case "$1" in
       same) echo 'in-use:Rosetta' ;;
       *) echo available ;;
     esac ;;
+  open) echo 'INSTANCE_HOME_UNVERIFIED' >&2; exit 1 ;;
   switch-key)
     printf 'switch:%s:%s\\n' "$2" "$3" >> "$TEST_CALLS"
     sleep 0.3
@@ -166,6 +167,14 @@ esac
         os.write(fd, b'x')
         until(fd, b'Instance selection cancelled')
         print('PASS: B uses the same switch command, X cancels without another switch')
+        os.write(fd, b'1')
+        until(fd, b'Selected instance: default')
+        os.write(fd, b'O')
+        until(fd, b'Instance open failed: INSTANCE_HOME_UNVERIFIED')
+        time.sleep(6)
+        os.write(fd, b'd')
+        until(fd, b'Instance open failed: INSTANCE_HOME_UNVERIFIED')
+        print('PASS: open failure remains visible in selected instance')
     finally:
         os.kill(pid, signal.SIGTERM)
         os.waitpid(pid, 0)
