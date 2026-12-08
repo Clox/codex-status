@@ -159,6 +159,25 @@ test('O starts only stopped B and focuses running B without restarting either in
   assert.deepEqual(ownedRoots(a, fakeProcesses(a, b)), [{ pid: 10, startTicks: '100' }]);
 });
 
+test('O reopens a running instance whose desktop window was closed', async t => {
+  const { env, loc } = fixture(t);
+  const b = createInstance('rosetta', 'Rosetta', loc, env);
+  const a = readRegistry(loc, env).instances[0];
+  const calls = [];
+  const result = await openInstance('rosetta', loc, env, {
+    snapshot: () => fakeProcesses(a, b),
+    focus: () => {
+      calls.push('focus');
+      if (calls.length === 1) throw new Error('INSTANCE_WINDOW_NOT_FOUND');
+      return { root: { pid: 20, startTicks: '200' }, windowId: '0x02000001' };
+    },
+    reopen: id => { calls.push(`reopen:${id}`); },
+    start: () => { throw new Error('must not start another instance'); },
+  });
+  assert.equal(result.action, 'focused');
+  assert.deepEqual(calls, ['focus', 'reopen:rosetta', 'focus']);
+});
+
 test('focus raises only a window owned by the verified instance and fails closed on PID changes', t => {
   const { env, loc } = fixture(t);
   const b = createInstance('rosetta', 'Rosetta', loc, env);
