@@ -183,3 +183,52 @@ manual account switch cannot silently take ownership of a HEADLESS candidate.
 Extraction from Spadrig preserved the path-relevant commit history in this
 repository. The installed runtime and its private state are independent of
 either source checkout.
+
+## Windows status window (account and quota view)
+
+The first Windows entry point is a native console status window. It reads the
+Windows Codex home at `%USERPROFILE%\.codex` (or `CODEX_HOME`), displays the
+current account and verified five-hour/weekly usage, and can switch between
+accounts when a `codex-auth` registry with multiple accounts is available. The
+Windows view reuses this repository's account ranking and quota-cache logic.
+It does not install or modify the Codex profile when it starts.
+
+Requirements: Windows, Node.js 22 or newer, and network access to refresh
+quota. To open the status window, run
+`powershell -ExecutionPolicy Bypass -File .\windows\Start-CodexStatus.ps1`
+from this checkout. The launcher opens a separate console window. Press `A`
+to add an account through the Codex login flow, `R` to refresh quotas, and
+`Q` to close. To switch an instance's account, press its number in the
+`INSTANCES` list, then the target account's number in `ACCOUNTS`. Press `O` to
+open or focus the selected instance, or `Esc` to cancel the selection.
+
+To add **Codex Status** to the current user's Start Menu, run
+`powershell -NoProfile -ExecutionPolicy Bypass -File .\windows\Install-CodexStatusShortcut.ps1`.
+Then press Win and search for `Codex Status`. Rerun the installer if this
+checkout is moved to another folder.
+
+The Codex App must be restarted after a successful account switch for the new
+account to take effect. Install the upstream account helper before switching:
+
+```powershell
+npm install -g @loongphy/codex-auth
+```
+
+On a profile that has not used `codex-auth` before, run `codex-auth list` once
+to register its current account. Add further accounts with `A` in the status
+window or by running `codex-auth login`.
+
+The Windows status window can also create a separate Codex Desktop profile.
+Press `N`, enter a name, and choose one of the locally saved account snapshots;
+the new window starts with its own `CODEX_HOME` and Electron profile. Press
+`I` to start an existing instance. The `INSTANCES` section reports which
+profiles are saved even when their windows are stopped after a reboot.
+Windows instance metadata and profiles live under
+`%USERPROFILE%\.codex-status\windows`; older AppData installations are copied
+there automatically, retaining their original files as backups. This avoids
+MSIX AppData virtualization hiding instances between different launch methods.
+The section also reports which
+profiles are currently running. A separate instance can also sign into a
+different account from its own Codex window; that does not change the default
+profile's selected account. These Windows controls do not include the Linux
+desktop automation, systemd timers, or AUTO/HEADLESS continuation.

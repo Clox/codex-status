@@ -55,9 +55,8 @@ test('shared core verifies source/target, selector and postcondition; publishes 
 
 test('manual CLI and AUTO module call the same core without Desktop, drafts or commit side effects', t => {
   const f = fixture(t);
-  const auth = path.join(f.root, 'fake-auth');
-  fs.writeFileSync(auth, `#!/bin/sh\nnode -e 'const fs=require("fs");const p=process.argv.slice(1);const r=JSON.parse(fs.readFileSync(p[0]));r.active_account_key="key-b";fs.writeFileSync(p[0],JSON.stringify(r));fs.writeFileSync(p[1],JSON.stringify({tokens:{account_id:"account-b"}}))' '${f.registryPath}' '${f.authPath}'\n`);
-  fs.chmodSync(auth, 0o755);
+  const auth = path.join(f.root, 'fake-auth.js');
+  fs.writeFileSync(auth, `const fs=require('node:fs');const registryPath=${JSON.stringify(f.registryPath)};const authPath=${JSON.stringify(f.authPath)};const r=JSON.parse(fs.readFileSync(registryPath));r.active_account_key='key-b';fs.writeFileSync(registryPath,JSON.stringify(r));fs.writeFileSync(authPath,JSON.stringify({tokens:{account_id:'account-b'}}));\n`);
   const cli = spawnSync(process.execPath, [path.join(__dirname, '..', 'bin', 'codex-account-switch-core'),
     f.codexHome, 'key-b'], { encoding: 'utf8', env: { ...process.env,
       CODEX_AUTH_BIN: auth, CODEX_ACCOUNT_SWITCH_STATE: f.statePath } });
