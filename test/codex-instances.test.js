@@ -220,6 +220,11 @@ test('start uses explicit B paths, separate unit, and no global ChatGPT process 
   assert.equal(calls[0].command, 'systemd-run');
   assert.ok(calls[0].args.includes(`--setenv=CODEX_HOME=${b.codexHome}`));
   assert.ok(calls[0].args.includes(`--setenv=CODEX_ELECTRON_USER_DATA_PATH=${b.desktopProfile}`));
+  assert.ok(calls[0].args.includes(`--setenv=XDG_CONFIG_HOME=${loc.configHome}`));
+  assert.ok(calls[0].args.includes(`--setenv=XDG_CACHE_HOME=${loc.cacheHome}`));
+  assert.ok(calls[0].args.includes(`--setenv=XDG_DATA_HOME=${loc.dataHome}`));
+  assert.ok(!calls[0].args.some(value => value.includes(`${b.runtime}/xdg`) ||
+    value.includes(`${path.dirname(b.codexHome)}/xdg-data`)));
   assert.ok(calls[0].args.includes(`--user-data-dir=${b.desktopProfile}`));
   assert.ok(calls[0].args.some(value => value.startsWith('--property=ReadOnlyPaths=') &&
     value.includes(a.codexHome) && value.includes(a.desktopProfile)));

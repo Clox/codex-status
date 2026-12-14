@@ -95,11 +95,15 @@ function sameIdentity(left, right) {
     left.accountKey === right.accountKey);
 }
 
-function rolloutFiles(directory) {
+function rolloutFiles(directory, errors = null) {
   const files = [];
   function visit(current) {
     let entries;
-    try { entries = fs.readdirSync(current, { withFileTypes: true }); } catch { return; }
+    try { entries = fs.readdirSync(current, { withFileTypes: true }); }
+    catch (error) {
+      if (errors && error.code !== 'ENOENT') errors.push({ path: current, code: error.code || 'UNKNOWN' });
+      return;
+    }
     for (const entry of entries) {
       const filename = path.join(current, entry.name);
       if (entry.isDirectory()) visit(filename);
@@ -272,11 +276,22 @@ function scan() {
   try {
     const identityBefore = activeIdentity();
     const batches = [];
-    for (const filename of rolloutFiles(sessionsPath)) {
+    const listingErrors = [];
+    const currentRollouts = rolloutFiles(sessionsPath, listingErrors);
+    for (const filename of currentRollouts) {
       const key = relativeFile(filename);
       const result = readNewRecords(filename, state.files[key], initialFiles.has(filename));
       state.files[key] = result.checkpoint;
       if (result.records.length > 0) batches.push({ key, records: result.records });
+    }
+    // Checkpoints have value only while their source rollout exists. Keep them
+    // all while enumeration is incomplete so a transient read error cannot
+    // make us forget a live file's offset.
+    if (listingErrors.length === 0) {
+      const currentKeys = new Set(currentRollouts.map(relativeFile));
+      for (const key of Object.keys(state.files)) {
+        if (!currentKeys.has(key)) delete state.files[key];
+      }
     }
     const identityAfter = activeIdentity();
     const stableIdentity = sameIdentity(identityBefore, identityAfter) ? identityAfter : null;

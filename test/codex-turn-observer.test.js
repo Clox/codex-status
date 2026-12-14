@@ -548,6 +548,45 @@ test('observer checkpoints turn_aborted terminal state across restart without re
   assert.equal(Object.values(state.files)[0].offset, checkpointOffset);
 });
 
+test('observer prunes checkpoints only after their rollout files are removed', t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-turn-observer-prune-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const codexHome = path.join(root, '.codex');
+  const sessionDirectory = path.join(codexHome, 'sessions', '2026', '09', '22');
+  const registryDirectory = path.join(codexHome, 'accounts');
+  const cache = path.join(root, 'cache');
+  fs.mkdirSync(sessionDirectory, { recursive: true });
+  fs.mkdirSync(registryDirectory, { recursive: true });
+  fs.writeFileSync(path.join(registryDirectory, 'registry.json'), JSON.stringify({
+    active_account_key: 'key-a',
+    accounts: [{ account_key: 'key-a', chatgpt_account_id: 'account-a' }],
+  }));
+  const rollout = path.join(sessionDirectory, 'rollout-expired.jsonl');
+  fs.writeFileSync(rollout, JSON.stringify({
+    type: 'session_meta', payload: { id: 'thread-expired' }, timestamp: new Date().toISOString(),
+  }) + String.fromCharCode(10));
+  const observer = path.join(__dirname, '..', 'bin', 'codex-turn-observer');
+  const statePath = path.join(cache, 'codex-account-switcher', 'turn-events.json');
+  const environment = {
+    ...process.env,
+    HOME: root,
+    CODEX_HOME: codexHome,
+    XDG_CACHE_HOME: cache,
+    CODEX_EVENT_STATE: statePath,
+    USAGE_CACHE: path.join(cache, 'codex-account-switcher', 'usage.json'),
+  };
+  const run = () => spawnSync(process.execPath, [observer, '--once'], { env: environment, encoding: 'utf8' });
+  assert.equal(run().status, 0);
+  let state = JSON.parse(fs.readFileSync(statePath));
+  assert.deepEqual(Object.keys(state.files), ['sessions/2026/09/22/rollout-expired.jsonl']);
+
+  fs.unlinkSync(rollout);
+  assert.equal(run().status, 0);
+  state = JSON.parse(fs.readFileSync(statePath));
+  assert.deepEqual(state.files, {});
+  assert.ok(fs.existsSync(path.join(registryDirectory, 'registry.json')));
+});
+
 test('observer sees future appends in an existing rollout with a large session_meta record', t => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codex-turn-observer-large-meta-'));
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));

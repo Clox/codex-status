@@ -82,9 +82,13 @@ and runtime directories under `~/.config/codex-status/instances/rosetta` and
 own status window lock, state and journal namespace. `codex-instance start
 rosetta` launches the installed Desktop binary with explicit `CODEX_HOME`,
 `CODEX_ELECTRON_USER_DATA_PATH` and `--user-data-dir` in a transient user
-systemd unit. `codex-instance stop rosetta` signals only a root verified by
-profile path, Codex home, PID and process start identity. It verifies that the
-instance's helper processes have exited before reporting success. `I` in the
+systemd unit. Codex data and the Desktop profile are isolated per instance;
+the user's normal XDG config, cache, and data directories are passed through to
+launched terminals and tools. This keeps unrelated project caches and app data
+out of the instance's Codex storage. `codex-instance stop rosetta` signals only
+a root verified by profile path, Codex home, PID and process start identity. It
+verifies that the instance's helper processes have exited before reporting
+success. `I` in the
 status window opens the interactive instance manager. The instance list in the
 status window shows Desktop running state.
 
@@ -165,6 +169,12 @@ Secondary instances still do not have independent status collectors or
 AUTO/HEADLESS schedulers. The existing account and AUTO flows belong to
 `default`; HEADLESS refuses to stop another Desktop instance. The existing
 systemd timer and observer units remain unchanged.
+
+The turn observer stores lightweight offsets for rollout files so it can detect
+newly appended turns without rescanning their history. It drops a checkpoint
+when its source rollout has been removed. Terminal-turn history, unreferenced
+display snapshots, and diagnostic histories have fixed entry limits; Codex
+rollout files and project worktrees remain owned by Codex and their projects.
 
 Installed programs load sibling libraries from `~/.local/lib`. They do not load
 source files from this checkout. Configuration lives in
