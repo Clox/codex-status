@@ -68,7 +68,7 @@ test('current Windows auth is enough for a read-only account row when no account
     access_token: 'synthetic-token',
     id_token: token({ email: 'current@example.test' }),
   } });
-  const state = readAccounts(loc);
+  const state = readAccounts(loc, { authAvailable: false });
   const rows = makeRows(state, {}, 1_800_000_000_000);
   assert.equal(state.activeAccountId, 'acct-current');
   assert.equal(state.switchReady, false);
