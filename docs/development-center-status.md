@@ -128,6 +128,8 @@ the preview server; the temporary directory can then be removed.
 
 Implementation is on branch `codex/status-center` in the dedicated worktree
 above. `153e6fd` (`Add local Codex development center`) contains the tested
-service, business logic, CLI, GUI, installer payloads, and automated tests. The
-documentation and final verification notes are committed in the following
-checkpoint; this report is updated once more to identify that checkpoint.
+service, business logic, CLI, GUI, installer payloads, and automated tests.
+`de7d0de` (`Document development center architecture and status`) contains the
+architecture notes, integration guidance, optional project instructions, and
+this status report. This final report update is committed after those two
+checkpoints.
