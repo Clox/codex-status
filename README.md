@@ -16,6 +16,7 @@ registries, Codex sessions, databases, journals, or user preferences.
 - `test/`: Node unit/regression tests and an isolated account-manager integration
   test using synthetic credentials.
 - `docs/codex-multi-account.md`: detailed behavior and fresh setup instructions.
+- `web/codex-center/`: the local development-center interface.
 
 ## Dependencies
 
@@ -36,9 +37,9 @@ On an existing installation, inspect without changing anything:
 ```
 
 The default `./install.sh` operation is also read-only verification. It compares
-all tracked `bin/`, `lib/`, and `systemd/` payload files to their installed
-counterparts under `~/.local` and `~/.config/systemd/user`. A nonzero exit means
-at least one file differs. It does not inspect or print credentials.
+tracked `bin/`, `lib/`, `systemd/`, and center web payloads to their installed
+counterparts and checks the center's desktop entry. A nonzero exit means at
+least one file differs. It does not inspect or print credentials.
 
 When an update is deliberately wanted, `./install.sh --update` atomically
 replaces only differing payload files and backs up previous versions under
@@ -193,6 +194,58 @@ manual account switch cannot silently take ownership of a HEADLESS candidate.
 Extraction from Spadrig preserved the path-relevant commit history in this
 repository. The installed runtime and its private state are independent of
 either source checkout.
+
+## Local development center
+
+The development center is a separate local web app backed by the same business
+logic as the `codex-center` CLI. It shows registered Desktop profiles, cached
+quota state, locally observed thread activity, project Git worktrees, tasks, and
+shared reservations. The HTTP server binds only to `127.0.0.1`; it does not use
+an AI model or call Quire. See
+[the integration notes](docs/codex-center-integration.md) and
+[the implementation status report](docs/development-center-status.md).
+
+Read/unread state, pending approvals, and model/tool wait state remain unknown
+until they can be verified against Desktop. Opening a specific thread is
+disabled because concurrent-profile deep-link routing still needs verification.
+Profile activation and account switching use the existing instance commands;
+switching requires an explicit user action.
+
+Preview the source version with isolated, empty profile paths, without writing
+the normal project/task store or starting observers:
+
+```bash
+preview_dir=$(mktemp -d /tmp/codex-center-preview.XXXXXX)
+mkdir -p "$preview_dir"/{home,codex,config,cache,data}
+HOME="$preview_dir/home" \
+CODEX_HOME="$preview_dir/codex" \
+XDG_CONFIG_HOME="$preview_dir/config" \
+XDG_CACHE_HOME="$preview_dir/cache" \
+XDG_DATA_HOME="$preview_dir/data" \
+CODEX_CENTER_STORE="$preview_dir/store.json" \
+  node bin/codex-center serve --read-only --no-observe --port 8766
+```
+
+Then open `http://127.0.0.1:8766/` in a browser. For a standalone Chromium
+window, run `google-chrome --app=http://127.0.0.1:8766/`. Keep the server
+terminal open while using the preview. All controls are disabled in this mode.
+Stop the server with Ctrl+C, then remove the temporary directory when you no
+longer need it.
+
+After a future deliberate `./install.sh --update`, the installer will place a
+`Codex Status Center` desktop entry and an optional `codex-center.service`
+template. The unit is installed disabled and stopped. Opening the desktop entry
+starts the background service and a browser app window; closing the window leaves
+the service running. No installation or service activation has been performed
+as part of this development work.
+
+The durable task register defaults to
+`~/.local/share/codex-status/control-center/store.json`, with private directory
+and file permissions. Project and task records are separate from thread/run
+status. Reservations are atomic between local center clients, but they do not
+technically prevent another process from editing a worktree. Reservations are
+never freed by an idle timer. Cleanup only offers a manual-review preview;
+deletion is not implemented.
 
 ## Windows status window (account and quota view)
 
