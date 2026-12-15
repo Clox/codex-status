@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+service='codex-center.service'
+url='http://127.0.0.1:8766/'
+
+if ! systemctl --user is-active --quiet "$service"; then
+  systemctl --user start "$service"
+fi
+
+browser=${CODEX_CENTER_BROWSER:-}
+if [[ -z $browser ]]; then
+  for candidate in google-chrome chromium chromium-browser microsoft-edge; do
+    if command -v "$candidate" >/dev/null 2>&1; then browser=$(command -v "$candidate"); break; fi
+  done
+fi
+
+if [[ -n $browser ]]; then
+  exec "$browser" --app="$url"
+fi
+exec xdg-open "$url"

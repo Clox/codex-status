@@ -43,6 +43,18 @@ test('existing installation verifies and updates payload without changing privat
     fs.mkdirSync(path.dirname(file), { recursive: true });
     fs.writeFileSync(file, content);
   }
+  const priorCenterPayloads = [
+    [path.join(binDir, 'codex-center'), 'previous-center-cli\n'],
+    [path.join(binDir, 'codex-center-open'), 'previous-center-launcher\n'],
+    [path.join(home, '.local', 'lib', 'codex-center-service.js'), 'previous-center-service\n'],
+    [path.join(home, '.local', 'share', 'codex-status', 'control-center', 'web', 'app.js'), 'previous-center-web\n'],
+    [path.join(home, '.config', 'systemd', 'user', 'codex-center.service'), 'previous-center-unit\n'],
+    [path.join(home, '.local', 'share', 'applications', 'codex-status-center.desktop'), 'previous-center-desktop\n'],
+  ];
+  for (const [file, content] of priorCenterPayloads) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+  }
   const env = { ...process.env, NODE_TEST_CONTEXT: undefined,
     CODEX_STATUS_PREFERENCES: undefined, CODEX_AUTO_CONTINUE_STATE: undefined,
     HOME: home, XDG_CONFIG_HOME: path.join(home, '.config'),
@@ -62,18 +74,36 @@ test('existing installation verifies and updates payload without changing privat
   const repeated = run('--update');
   assert.equal(repeated.status, 0, repeated.stderr);
   assert.match(repeated.stdout, /0 payload files differ/);
+  const backupRoot = path.join(home, '.local', 'state', 'codex-auth-setup-backups');
+  const backupDirectories = fs.readdirSync(backupRoot);
+  assert.equal(backupDirectories.length, 1);
+  for (const [file, content] of priorCenterPayloads) {
+    const relativePath = path.relative(home, file);
+    assert.equal(fs.readFileSync(path.join(backupRoot, backupDirectories[0], relativePath), 'utf8'), content);
+  }
   assert.equal(fs.readFileSync(path.join(binDir, 'codex-status-viewport'), 'utf8'),
     fs.readFileSync(path.join(__dirname, '..', 'bin', 'codex-status-viewport'), 'utf8'));
   assert.equal(fs.readFileSync(path.join(binDir, 'codex-account-switch-core'), 'utf8'),
     fs.readFileSync(path.join(__dirname, '..', 'bin', 'codex-account-switch-core'), 'utf8'));
+  assert.equal(fs.readFileSync(path.join(binDir, 'codex-center'), 'utf8'),
+    fs.readFileSync(path.join(__dirname, '..', 'bin', 'codex-center'), 'utf8'));
   assert.equal(fs.readFileSync(path.join(home, '.local', 'lib', 'codex-status-viewport.js'), 'utf8'),
     fs.readFileSync(path.join(__dirname, '..', 'lib', 'codex-status-viewport.js'), 'utf8'));
   assert.equal(fs.readFileSync(path.join(home, '.local', 'lib', 'codex-display-snapshots.js'), 'utf8'),
     fs.readFileSync(path.join(__dirname, '..', 'lib', 'codex-display-snapshots.js'), 'utf8'));
   assert.equal(fs.readFileSync(path.join(home, '.local', 'lib', 'codex-desktop-attempt-history.js'), 'utf8'),
     fs.readFileSync(path.join(__dirname, '..', 'lib', 'codex-desktop-attempt-history.js'), 'utf8'));
+  assert.equal(fs.readFileSync(path.join(home, '.local', 'lib', 'codex-center-service.js'), 'utf8'),
+    fs.readFileSync(path.join(__dirname, '..', 'lib', 'codex-center-service.js'), 'utf8'));
+  assert.equal(fs.readFileSync(path.join(home, '.local', 'share', 'codex-status', 'control-center', 'web', 'app.js'), 'utf8'),
+    fs.readFileSync(path.join(__dirname, '..', 'web', 'codex-center', 'app.js'), 'utf8'));
+  assert.equal(fs.readFileSync(path.join(home, '.config', 'systemd', 'user', 'codex-center.service'), 'utf8'),
+    fs.readFileSync(path.join(__dirname, '..', 'systemd', 'codex-center.service'), 'utf8'));
+  assert.equal(fs.existsSync(path.join(home, '.local', 'share', 'applications', 'codex-status-center.desktop')), true);
+  assert.equal(fs.existsSync(path.join(home, '.config', 'systemd', 'user', 'default.target.wants', 'codex-center.service')), false);
+  assert.equal(fs.existsSync(path.join(home, '.local', 'share', 'codex-status', 'control-center', 'store.json')), false);
   for (const [file, content] of privateFiles) assert.equal(fs.readFileSync(file, 'utf8'), content);
-  assert.equal(fs.existsSync(path.join(home, '.local', 'state', 'codex-auth-setup-backups')), false);
+  assert.equal(fs.existsSync(backupRoot), true);
   assert.equal(fs.existsSync(path.join(home, '.config', 'codex-status', 'account-pool')), false);
   assert.equal(fs.existsSync(path.join(home, '.config', 'codex-status', 'instances.json')), false);
   assert.equal(fs.existsSync(path.join(home, '.local', 'share', 'codex-status', 'instances')), false);
