@@ -64,6 +64,19 @@ case "${1:-open}" in
   stop)
     systemctl --user stop "$tray_unit" "$window_unit" "$unit" 2>/dev/null || true
     ;;
+  rollback)
+    previous=$(readlink -f "$base/previous" || true)
+    current=$(readlink -f "$base/current" || true)
+    [[ $previous == "$base"/releases/release.* && -x $previous/launcher && -n $current ]] || {
+      printf 'Ingen tidigare DEV-version finns.\n' >&2; exit 1;
+    }
+    systemctl --user stop "$tray_unit" "$window_unit" "$unit" 2>/dev/null || true
+    install -m 0755 "$previous/launcher" "$base/bin/.launcher-next"
+    ln -sfn "$previous" "$base/current"
+    ln -sfn "$current" "$base/previous"
+    mv -T "$base/bin/.launcher-next" "$base/bin/codex-status-dev"
+    printf 'Tidigare DEV-version återställd. Starta Codex Status DEV igen.\n'
+    ;;
   cli)
     shift
     source "$base/environment.sh"
@@ -73,5 +86,5 @@ case "${1:-open}" in
       --setenv GIT_OPTIONAL_LOCKS 0 "$dev_node" "$base/current/bin/codex-center" "$@"
     ;;
   status) systemctl --user status --no-pager "$unit" ;;
-  *) printf 'Usage: %s {open|start|stop|status|cli|focus}\n' "$0" >&2; exit 64 ;;
+  *) printf 'Usage: %s {open|start|stop|status|cli|focus|rollback}\n' "$0" >&2; exit 64 ;;
 esac

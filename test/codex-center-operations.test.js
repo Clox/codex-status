@@ -44,6 +44,8 @@ test('protected checkouts cannot be reserved and generated task IDs are valid',t
   discoverDevProjects({storePath,roots:[root],loc});
   const store=readStore(storePath), project=store.projects[0], main=store.worktrees.find(w=>w.path===repo), feature=store.worktrees.find(w=>w.path===linked);
   assert.equal(protectedWorktree(main,project),true);
+  assert.equal(protectedWorktree({...feature,branch:'feature'},{...project,productionBranch:'origin/feature'}),true);
+  assert.equal(protectedWorktree({...feature,branch:null},project),true);
   assert.throws(()=>guardReservation(storePath,main.id),/WORKTREE_PROTECTED/);
   assert.doesNotThrow(()=>guardReservation(storePath,feature.id));
   const task=createTask({projectId:project.id,title:'Test task'},storePath);

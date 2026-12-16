@@ -119,6 +119,7 @@ function openDetail(type,id,instance) {
     add(d,line('Projekt',project(item.projectId)?.name),line('Branch',item.branch),line('Status',status(item.status)),
       line('Skyddad',item.protected?'Ja':'Nej'),line('Ändrade',item.changes?.trackedChanges??'Okänd'),
       line('Ospårade',item.changes?.untrackedFiles??'Okänd'),line('Konflikter',item.changes?.conflicts??'Okänd'),
+      line('Pågående trådar',item.activeThreadCount),line('Senaste trådaktivitet',date(item.lastActivityAt)),
       line('Ej integrerade mot DEV',item.commitsAheadOfDevelopment??'Okänt'),
       line('DEV-integration',item.integration?.development?.state),line('PROD-integration',item.integration?.production?.state),
       line('Arbetskopia',bytes(item.disk?.checkoutBytes)),line('Gemensamma Git-objekt',bytes(item.disk?.gitCommonBytes)),
@@ -291,7 +292,11 @@ function setupTable(root) {
     filter('read','Lässtatus',[['unknown','Okänd']]);
     filter('attention','Uppmärksamhet',[['1','Behöver hanteras'],['0','Ingen aktuell']]);
   }
-  if(page==='projects') filter('hidden','Arkiv',[['','Alla'],['1','Arkiverade'],['0','Aktiva']]);
+  if(page==='projects') {
+    p.filters.hidden ||= '0';
+    bar.append(makeSelect('Arkiv',[['0','Aktiva'],['1','Arkiverade'],['all','Alla']],p.filters.hidden,
+      v=>{p.filters.hidden=v;p.page=0;persist();renderData();}));
+  }
   if(page==='worktrees') {
     filter('protection','Skydd',[['1','Skyddade'],['0','Övriga']]);
     bar.append(btn(p.grouped?'Visa tabell':'Gruppera per projekt',e=>{p.grouped=!p.grouped;persist();e.currentTarget.textContent=p.grouped?'Visa tabell':'Gruppera per projekt';renderData();}));
@@ -323,7 +328,7 @@ function filteredRows(page,p) {
   if(f.status)rows=rows.filter(r=>(page==='threads'?r.activity.state:r.status)===f.status||(f.status==='protected'&&r.protected));
   if(f.attention&&page==='threads')rows=rows.filter(r=>Boolean(r.attention?.length)===(f.attention==='1'));
   if(f.read&&page==='threads'&&f.read!=='unknown')rows=[];
-  if(page==='projects')rows=rows.filter(r=>f.hidden==='1'?r.hidden:f.hidden==='0'?!r.hidden:!r.hidden);
+  if(page==='projects')rows=rows.filter(r=>f.hidden==='all'?true:f.hidden==='1'?r.hidden:!r.hidden);
   if(f.protection&&page==='worktrees')rows=rows.filter(r=>Boolean(r.protected)===(f.protection==='1'));
   const column=columns[page].find(c=>c[0]===p.sort);
   if(column)rows.sort((a,b)=>{const x=column[3](a),y=column[3](b);return (typeof x==='number'&&typeof y==='number'?x-y:String(x).localeCompare(String(y),'sv'))*(p.desc?-1:1);});
@@ -378,6 +383,7 @@ function overviewView() {
     stat('Worktrees',o.worktrees.length,'worktrees'),stat('Projekt',o.projects.filter(p=>!p.hidden).length,'projects'),
     stat('Desktop-instanser',state.overview?.counts.runningInstances??0,'instances'));
   const root=el('div');add(root,el('p','Aktuell aktivitet och lokala granskningsbehov.' ,'hint'),cards);
+  root.append(el('p','Svar, godkännanden och lässtatus saknar verifierad datakälla. De räknas därför inte som aktuella behov.','hint'));
   const list=el('div',null,'card');
   if(!active.length)list.append(empty('Inga verifierade pågående körningar.'));
   for(const t of active) {
@@ -413,6 +419,10 @@ const reasons={'active-unverified':'Aktivt konto saknar verifierade kvoter','act
   'insufficient-verified-data':'Otillräckliga verifierade uppgifter','no-active-account':'Inget aktivt konto',
   'active-weekly-exhausted':'Veckokvoten är slut','active-five-hour-exhausted':'Femtimmarskvoten är slut',
   'ranked-best':'Ett annat konto rankas högre','active-is-best':'Aktivt konto rankas högst'};
+const autoReasons={'auto-off':'AUTO är avstängt','observer-unverified':'Observatörens signal kan inte verifieras',
+  'active-turns':'En körning pågår','no-candidates':'Inga kandidater','no-usable-target':'Inget användbart konto',
+  'account-state-unverified':'Kontoläget kan inte verifieras','source-usage-unverified':'Källkontots kvot är osäker',
+  'target-usage-unverified':'Målkontots kvot är osäker'};
 function accountsView() {
   const view=state.accounts||{}, root=el('div'), rec=view.recommendation;
   if(rec)root.append(el('div',(rec.action==='stay'?'Behåll konto':rec.action==='switch'?'Föreslaget konto':'Inget byte föreslås')+
@@ -464,7 +474,7 @@ function settingsView() {
     select.onchange=()=>{saved.autoInstance=select.value;persist();};
     add(card,select,btn('Förhandsvisa AUTO-beslut',async()=>{const r=await action({type:'preview-auto',instanceId:select.value});
       const actions={disabled:'Avstängd',blocked:'Blockerad',waiting:'Väntar',idle:'Ingen kandidat',resume:'Fortsättning föreslagen'};
-      notice((actions[r.action]||r.action)+' · '+(r.reason||'Inga åtgärder utförda')+' · '+r.candidateCount+' kandidater');}));
+      notice((actions[r.action]||r.action)+' · '+(autoReasons[r.reason]||r.reason||'Inga åtgärder utförda')+' · '+(r.candidateCount||0)+' kandidater');}));
   }
   if(state.settingsTab==='Projekt och Git-regler') add(card,el('p','Öppna ett projekt för att ange kanoniska grenar. Huvudarbetskopior och angivna skyddsgrenar kan inte reserveras i DEV.','hint'),
     btn('Visa projekt',()=>goto('projects')));

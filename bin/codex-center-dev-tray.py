@@ -7,6 +7,9 @@ import sys
 import urllib.parse
 import urllib.request
 import uuid
+import warnings
+
+warnings.filterwarnings('ignore', category=DeprecationWarning)
 
 import gi
 gi.require_version('Gtk', '3.0')
@@ -129,4 +132,8 @@ if Notify:
     Notify.init('Codex Status DEV')
 GLib.idle_add(poll)
 GLib.timeout_add_seconds(30, poll)
+def report_embedding():
+    print('DEV tray embedded:', icon.is_embedded(), flush=True)
+    return False
+GLib.timeout_add_seconds(3, report_embedding)
 Gtk.main()

@@ -13,6 +13,14 @@ mkdir -p "$base/releases" "$base/state" "$base/bin" "$applications"
 chmod 700 "$base" "$base/state" "$base/bin"
 release=$(mktemp -d "$base/releases/release.XXXXXXXX")
 cp -a "$source_dir/bin" "$source_dir/lib" "$source_dir/web" "$release/"
+if [[ -L $base/current && -f $base/bin/codex-status-dev ]]; then
+  previous=$(readlink -f "$base/current")
+  if [[ ! -f $previous/launcher ]]; then
+    install -m 0755 "$base/bin/codex-status-dev" "$previous/launcher"
+  fi
+  ln -sfn "$previous" "$base/previous"
+fi
+install -m 0755 "$source_dir/dev/codex-status-dev" "$release/launcher"
 install -m 0755 "$source_dir/dev/codex-status-dev" "$base/bin/codex-status-dev"
 {
   # A Codex session may itself run with an isolated XDG environment. The DEV

@@ -68,3 +68,7 @@ body.ops { font-size: 15px; }
   .ops .nav-item { white-space: nowrap; width: auto; }
 }
 .ops.contrast { --muted: #d3dce4; --subtle: #bac6d0; --line: #56636f; }
+.ops .detail-line { display: grid; grid-template-columns: minmax(115px, 35%) minmax(0, 1fr); gap: 12px; border-bottom: 1px solid var(--line); padding: 9px 0; overflow-wrap: anywhere; }
+.ops .detail-line > span:first-child { color: var(--muted); font-size: 13px; }
+.ops .card .detail-line:last-child { border-bottom: 0; }
+.ops .check-row { font-size: 14px; margin: 8px 0; }

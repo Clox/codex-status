@@ -31,3 +31,19 @@ Git-status hämtas per valt projekt och cachas kortvarigt. Stora arbetskataloger
 Från DEV-arbetskopian körs `dev/install-codex-status-dev`. Stoppa DEV före uppdatering och starta sedan programmet igen. Installationen kopierar en ny version till DEV-katalogen och bevarar tillståndet. Den ordinarie installationen uppdateras inte.
 
 Linux med användarens systemd-session, Bubblewrap, Python 3, libseccomp, Node.js, Git och curl krävs. Sökvägar till befintliga Codex-data kan anges vid installation via `CODEX_STATUS_DEV_CONFIG_HOME`, `CODEX_STATUS_DEV_CACHE_HOME`, `CODEX_STATUS_DEV_DATA_HOME` och `CODEX_STATUS_DEV_CODEX_HOME`.
+
+## Operativ DEV-version
+
+Den nya vyn inventerar Git i en separat bakgrundsprocess och använder
+`state/inventory.json` och `state/operations.json` för DEV-cache och preferenser.
+Kvitteringar och fästa objekt är lokala. Lässtatus förblir okänd.
+
+Programstartaren startar även en GTK/X11-ikon när skrivbordet stöder detta.
+Notiser är av som standard. Ett stängt appfönster lämnar tjänsten igång.
+Stoppa hela DEV med programstartarens stoppalternativ.
+
+Den isolerade CLI-vägen är
+`~/.local/share/codex-status-dev/bin/codex-status-dev cli project list`.
+`cli task add --project PROJECT_ID --title "Titel"` skapar en lokal DEV-uppgift.
+`rollback` växlar till föregående DEV-release och bevarar tillståndet.
+Se [utvecklingsrapporten](development-center-status.md) för begränsningar.
