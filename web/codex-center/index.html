@@ -11,13 +11,16 @@
   <script src="/entry.js" defer></script>
 </head>
 <body>
+  <button id="mobile-menu" type="button" aria-controls="main-sidebar" aria-expanded="false">☰ Meny</button>
+  <div id="mobile-shade" hidden></div>
   <div class="shell">
-    <aside class="sidebar">
+    <aside class="sidebar" id="main-sidebar">
       <a class="brand" href="#overview" aria-label="Codex Status översikt">
         <span class="brand-mark">C</span>
         <span><strong>Codex Status</strong><small>Development Center</small></span>
       </a>
       <nav id="navigation" aria-label="Huvudnavigation"></nav>
+      <div id="client-navigation"></div>
       <div class="sidebar-bottom">
         <span class="service-dot" id="service-dot"></span>
         <span id="service-label">Ansluter…</span>

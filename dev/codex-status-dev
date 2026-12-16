@@ -8,6 +8,19 @@ tray_unit=codex-status-dev-tray.service
 client_unit=codex-status-dev-client.service
 url=http://127.0.0.1:8767/
 
+stop_quiescent() {
+  local guard="$base/current/bin/codex-client-maintenance.js"
+  if systemctl --user is-active --quiet "$client_unit"; then
+    [[ -f $guard ]] || { echo 'Aktiv klient saknar underhållslås.' >&2; return 1; }
+    node "$guard" "$base" maintenance-lock || return 1
+  fi
+  systemctl --user stop codex-status-dev-mobile.service "$tray_unit" "$window_unit" "$unit" "$client_unit" 2>/dev/null || true
+  if systemctl --user is-active --quiet "$client_unit"; then
+    [[ ! -f $guard ]] || node "$guard" "$base" maintenance-unlock || true
+    echo 'Klienttjänsten kunde inte stoppas.' >&2; return 1
+  fi
+}
+
 start_tray() {
   if systemctl --user is-active --quiet "$tray_unit" || [[ -z ${DISPLAY:-} ]]; then return; fi
   # The tray reads only the local DEV API and writes its notification history in DEV state.
@@ -20,7 +33,7 @@ start_tray() {
 start_client() {
   if systemctl --user is-active --quiet "$client_unit"; then return; fi
   local binary
-  binary=$(command -v codex) || { printf 'Codex saknas i PATH.\n' >&2; return 1; }
+  binary=$(PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH" command -v codex) || { printf 'Codex saknas i PATH.\n' >&2; return 1; }
   systemd-run --user --quiet --collect --unit="$client_unit" --property=Type=exec \
     --setenv="CODEX_CLIENT_ROOT=$base/state/client" --setenv="CODEX_CENTER_STORE=$base/state/store.json" \
     --setenv="CODEX_CLIENT_BINARY=$binary" "$dev_node" "$base/current/bin/codex-client-daemon.js"
@@ -49,6 +62,19 @@ start_service() {
 
 case "${1:-open}" in
   start) start_service ;;
+  mobile)
+    start_service
+    source "$base/environment.sh"
+    exec "$dev_node" "$base/current/bin/codex-mobile-gateway.js" serve "$base/state/mobile"
+    ;;
+  mobile-init|mobile-code)
+    source "$base/environment.sh"
+    if [[ ${1:-} == mobile-init ]]; then
+      exec "$dev_node" "$base/current/bin/codex-mobile-gateway.js" init "$base/state/mobile" "${2:?Ange HTTPS-origin}"
+    else
+      exec "$dev_node" "$base/current/bin/codex-mobile-gateway.js" pairing-code "$base/state/mobile"
+    fi
+    ;;
   open|focus)
     fragment=''
     if [[ ${1:-open} == focus ]]; then
@@ -74,7 +100,7 @@ case "${1:-open}" in
     fi
     ;;
   stop)
-    systemctl --user stop "$tray_unit" "$window_unit" "$unit" "$client_unit" 2>/dev/null || true
+    stop_quiescent
     ;;
   rollback)
     previous=$(readlink -f "$base/previous" || true)
@@ -82,7 +108,7 @@ case "${1:-open}" in
     [[ $previous == "$base"/releases/release.* && -x $previous/launcher && -n $current ]] || {
       printf 'Ingen tidigare DEV-version finns.\n' >&2; exit 1;
     }
-    systemctl --user stop "$tray_unit" "$window_unit" "$unit" "$client_unit" 2>/dev/null || true
+    stop_quiescent
     install -m 0755 "$previous/launcher" "$base/bin/.launcher-next"
     ln -sfn "$previous" "$base/current"
     ln -sfn "$current" "$base/previous"

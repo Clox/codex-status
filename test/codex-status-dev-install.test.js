@@ -12,7 +12,7 @@ test('DEV installation and rollback preserve state and only use the isolated hom
   t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   const bin = path.join(root, 'stub-bin');
   fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\ncase "$*" in *is-active*) exit 1;; *) exit 0;; esac\n', { mode: 0o755 });
   const env = { ...process.env, HOME: root, XDG_CONFIG_HOME: path.join(root, 'config'),
     XDG_CACHE_HOME: path.join(root, 'cache'), XDG_DATA_HOME: path.join(root, 'data'),
     PATH: bin + path.delimiter + process.env.PATH };

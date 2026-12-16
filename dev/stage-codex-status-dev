@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+base="${HOME}/.local/share/codex-status-dev"
+mkdir -p "$base/releases"
+chmod 700 "$base" "$base/releases"
+release=$(mktemp -d "$base/releases/release.XXXXXXXX")
+trap 'rm -rf -- "$release"' ERR
+cp -a "$source_dir/bin" "$source_dir/lib" "$source_dir/web" "$release/"
+install -m 0755 "$source_dir/dev/codex-status-dev" "$release/launcher"
+mkdir -p "$release/systemd"
+install -m 0644 "$source_dir/systemd/codex-status-dev-mobile.service" "$release/systemd/codex-status-dev-mobile.service"
+git -C "$source_dir" rev-parse HEAD > "$release/commit"
+git -C "$source_dir" status --porcelain > "$release/source-status"
+node --check "$release/bin/codex-client-daemon.js"
+node --check "$release/lib/codex-client-manager.js"
+ln -s "$release" "$base/.staged.$$"
+mv -Tf "$base/.staged.$$" "$base/staged"
+trap - ERR
+printf 'Förberedd DEV-release: %s\nAktivera separat med dev/activate-codex-status-dev.\n' "$release"

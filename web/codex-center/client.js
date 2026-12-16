@@ -71,24 +71,60 @@ function markdown(text) {
   return root;
 }
 
-export function mountClient(host, { request, data, notice }) {
+export function mountClient(host, { request, data, notice, navigationHost }) {
   const rpc = (action, fields = {}) => request('/api/client', { action, ...fields });
   let overview = null, selected = null, epoch = null, sequence = 0, items = new Map(), active = false;
-  let models = [], images = [], pollBusy = false, selectionVersion = 0, pending = [], threadFloor = 0, opening = false;
-  const accountInfo = new Map(), loginInfo = new Map(), groupOpen = new Map();
+  let visibleItems = 300;
+  let models = [], images = [], files = [], pollBusy = false, selectionVersion = 0, pending = [], threadFloor = 0, opening = false;
+  const accountInfo = new Map(), loginInfo = new Map(), groupOpen = new Map(), requestNodes = new Map();
   let sideParts = null, accountDialog = null, threadSearch = '';
-  const scrollPositions = new Map(), drafts = new Map();
+  const scrollPositions = new Map(), imageDrafts = new Map();
   const draftKey = t => t ? t.accountId + ':' + t.threadId : '';
+  let draftDatabase;
+  function imageStore(mode, key, value) {
+    if (!draftDatabase) draftDatabase = new Promise((resolve, reject) => {
+      const open = indexedDB.open('codex-client-drafts', 1);
+      open.onupgradeneeded = () => open.result.createObjectStore('images');
+      open.onsuccess = () => resolve(open.result);
+      open.onerror = () => reject(open.error);
+    });
+    return draftDatabase.then(db => new Promise((resolve, reject) => {
+      const tx = db.transaction('images', mode), store = tx.objectStore('images');
+      const req = mode === 'readonly' ? store.get(key) : value.images.length || value.files.length ? store.put(value, key) : store.delete(key);
+      tx.oncomplete = () => resolve(req.result);
+      tx.onerror = () => reject(tx.error);
+    }));
+  }
   function saveDraft() {
     if (!selected) return;
-    const key = draftKey(selected), value = { text: input.value, images: [...images] };
-    drafts.set(key, value); scrollPositions.set(key, history.scrollTop);
-    try { sessionStorage.setItem('codex-draft:' + key, JSON.stringify(value)); } catch {}
+    const key = draftKey(selected);
+    scrollPositions.set(key, history.scrollTop);
+    try {
+      localStorage.setItem('codex-draft-text:' + key, input.value);
+      localStorage.setItem('codex-draft-scroll:' + key, String(history.scrollTop));
+    } catch { notice('Utkastet kunde inte sparas lokalt.', true); }
   }
-  function restoreDraft(t) {
-    const key = draftKey(t); let value = drafts.get(key);
-    try { value ||= JSON.parse(sessionStorage.getItem('codex-draft:' + key) || 'null'); } catch {}
-    input.value = value?.text || ''; images = value?.images || []; imageInput.value = ''; renderImages();
+  function saveImages() {
+    if (!selected) return;
+    const key = draftKey(selected), value = { images: [...images], files: [...files] };
+    imageDrafts.set(key, value);
+    void imageStore('readwrite', key, value).catch(() => notice('Bilderna kunde inte sparas lokalt.', true));
+  }
+  function restoreDraft(t, version) {
+    const key = draftKey(t);
+    try { input.value = localStorage.getItem('codex-draft-text:' + key) || ''; } catch { input.value = ''; }
+    const cached = imageDrafts.get(key) || {}; images = [...(cached.images || [])]; files = [...(cached.files || [])]; imageInput.value = ''; renderImages();
+    if (!imageDrafts.has(key)) void imageStore('readonly', key).then(value => {
+      if (!imageDrafts.has(key)) imageDrafts.set(key, Array.isArray(value) ? { images: value, files: [] } : value || {});
+      if (version === selectionVersion && draftKey(selected) === key) {
+        images = [...(imageDrafts.get(key).images || [])]; files = [...(imageDrafts.get(key).files || [])]; renderImages();
+      }
+    }).catch(() => {});
+  }
+  function savedScroll(t) {
+    const key = draftKey(t);
+    try { return scrollPositions.get(key) ?? (localStorage.getItem('codex-draft-scroll:' + key) !== null ?
+      Number(localStorage.getItem('codex-draft-scroll:' + key)) : null); } catch { return null; }
   }
   let pinned = [];
   try { pinned = JSON.parse(localStorage.getItem('codex-client-pins') || '[]'); } catch {}
@@ -98,7 +134,7 @@ export function mountClient(host, { request, data, notice }) {
   const composer = el('form', null, 'client-composer'), input = el('textarea');
   input.placeholder = 'Skriv ett meddelande…'; input.rows = 4;
   const controls = el('div', null, 'client-controls'), imageInput = el('input');
-  imageInput.type = 'file'; imageInput.accept = 'image/png,image/jpeg,image/webp,image/gif'; imageInput.multiple = true;
+  imageInput.type = 'file'; imageInput.accept = 'image/png,image/jpeg,image/webp,image/gif,text/*,.js,.ts,.json,.md,.py,.sh,.yaml,.yml,.csv,.txt'; imageInput.setAttribute('aria-label', 'Bifoga bilder eller textfiler'); imageInput.multiple = true;
   const model = select('Modell'), effort = select('Resonemangsnivå');
   const send = el('button', 'Skicka', 'button'); send.type = 'submit';
   const interrupt = button('Avbryt', () => call(async () => { await rpc('interrupt', selected); }));
@@ -109,11 +145,18 @@ export function mountClient(host, { request, data, notice }) {
     previews.replaceChildren();
     images.forEach((url, index) => {
       const row = el('span'); const img = el('img'); img.src = url; img.alt = 'Bilaga ' + (index + 1); img.width = 64;
-      row.append(img, button('Ta bort', () => { images.splice(index, 1); renderImages(); saveDraft(); })); previews.append(row);
+      row.append(img, button('Ta bort', () => { images.splice(index, 1); renderImages(); saveImages(); saveDraft(); })); previews.append(row);
+    });
+    files.forEach((file, index) => {
+      const row = el('span'); row.append(el('small', file.name), button('Ta bort', () => {
+        files.splice(index, 1); renderImages(); saveImages(); saveDraft();
+      })); previews.append(row);
     });
   }
   input.oninput = saveDraft;
-  composer.append(input, previews, controls); main.append(toolbar, history, waits, composer); shell.append(side, main); host.append(shell);
+  composer.append(input, previews, controls); main.append(toolbar, history, waits, composer);
+  if (navigationHost) { navigationHost.append(side); shell.classList.add('client-integrated'); } else shell.append(side);
+  shell.append(main); host.append(shell);
   const messages = {
     ACCOUNT_SELECTION_REQUIRED:'Välj konto under Fler inställningar eller kontrollera att ett konto är inloggat.',
     CHATGPT_LOGIN_REQUIRED:'Logga in på kontot innan du startar en konversation.',
@@ -135,12 +178,27 @@ export function mountClient(host, { request, data, notice }) {
     const m = models.find(x => x.model === model.value) || models.find(x => x.isDefault);
     for (const e of m?.supportedReasoningEfforts || []) option(effort, e.reasoningEffort, e.reasoningEffort);
   }
-  model.onchange = setEfforts;
+  function saveSettings() {
+    if (!selected) return;
+    try { localStorage.setItem('codex-settings:' + draftKey(selected), JSON.stringify({ model: model.value, effort: effort.value })); } catch {}
+  }
+  function restoreSettings(t) {
+    try {
+      const value = JSON.parse(localStorage.getItem('codex-settings:' + draftKey(t)) || '{}');
+      if ([...model.options].some(o => o.value === value.model)) model.value = value.model;
+      setEfforts();
+      if ([...effort.options].some(o => o.value === value.effort)) effort.value = value.effort;
+    } catch {}
+  }
+  model.onchange = () => { setEfforts(); saveSettings(); };
+  effort.onchange = saveSettings;
+  let modelLoad = 0;
   async function loadModels(accountId) {
+    const version = ++modelLoad;
     models = []; model.replaceChildren(); option(model, '', 'Standardmodell'); setEfforts();
     if (!accountId) return;
     try {
-      const r = await rpc('models', { accountId }); models = r.data || [];
+      const r = await rpc('models', { accountId }); if (version !== modelLoad) return; models = r.data || [];
       for (const m of models) if (!m.hidden) option(model, m.model, m.displayName || m.model);
       setEfforts();
     } catch (e) { notice(friendly(e), true); }
@@ -148,8 +206,17 @@ export function mountClient(host, { request, data, notice }) {
   function accountChoice() {
     return overview?.preferredAccount || (overview?.accounts.length === 1 ? overview.accounts[0].id : '');
   }
+  function updateContext() {
+    if (!selected) return;
+    const label = toolbar.querySelector('[data-run-status]');
+    if (!label) return;
+    const usage = overview?.usage?.[selected.threadId], total = usage?.last?.totalTokens;
+    label.textContent = [statusLabels[overview?.status?.[selected.threadId]] || 'Redo',
+      Number.isFinite(total) ? total.toLocaleString('sv-SE') + ' kontexttoken' : '',
+      usage?.modelContextWindow ? 'Fönster ' + usage.modelContextWindow.toLocaleString('sv-SE') : ''].filter(Boolean).join(' · ');
+  }
   async function refresh() {
-    overview = await rpc('overview'); renderSide(); renderWaits(overview.pending || []);
+    overview = await rpc('overview'); renderSide(); renderWaits(overview.pending || []); updateContext();
   }
   async function checkAccount(accountId) {
     const r = await rpc('account', { accountId });
@@ -207,7 +274,12 @@ export function mountClient(host, { request, data, notice }) {
         const title = el('div', null, 'client-account-heading');
         title.append(el('strong', a.name), el('span', info?.account ? 'Inloggad' : info?.error ? 'Status kunde inte hämtas' : info ? 'Utloggad' : 'Kontrollerar…',
           'client-badge' + (info?.account ? ' online' : '')));
-        row.append(title);
+        row.append(title, button('Byt lokalt namn', () => call(async () => {
+          const name = prompt('Lokalt kontonamn', a.name);
+          if (!name?.trim()) return;
+          await rpc('rename-account', { accountId: a.id, name: name.trim() });
+          await refresh(); renderAccounts();
+        })));
         if (info?.account) {
           if (info.account.email) row.append(el('p', info.account.email, 'client-muted'));
           const limits = info.limits?.rateLimits;
@@ -219,18 +291,22 @@ export function mountClient(host, { request, data, notice }) {
             await checkAccount(a.id); await refresh(); renderAccounts();
           })));
         } else if (loginInfo.has(a.id)) {
-          row.append(el('p', '1. Öppna standardwebbläsaren. 2. Ange koden nedan.'),
-            el('strong', loginInfo.get(a.id), 'client-login-code'),
-            button('Kopiera kod', () => navigator.clipboard.writeText(loginInfo.get(a.id))),
-            button('Öppna standardwebbläsaren', () => call(async () => {
+          const loginLink = el('a', 'Öppna inloggningssidan'); loginLink.href = loginInfo.get(a.id).url;
+          loginLink.target = '_blank'; loginLink.rel = 'noopener noreferrer';
+          row.append(loginLink, el('p', 'Öppna inloggningssidan och ange koden nedan.'),
+            el('strong', loginInfo.get(a.id).code, 'client-login-code'),
+            button('Kopiera kod', () => navigator.clipboard.writeText(loginInfo.get(a.id).code)),
+            ...(location.hostname.endsWith('.ts.net') ? [] : [button('Öppna standardwebbläsaren', () => call(async () => {
               await rpc('open-login', { accountId: a.id }); notice('Inloggningen öppnas i standardwebbläsaren');
-            })));
+            }))]));
         } else if (info?.error) {
           row.append(button('Försök igen', () => call(async () => { await checkAccount(a.id); renderAccounts(); })));
         } else if (info) {
           row.append(button('Logga in', () => call(async () => {
             const r = await rpc('login', { accountId: a.id });
-            loginInfo.set(a.id, r.userCode); renderAccounts();
+            const url = safeLink(r.verificationUrl);
+            if (!url || !url.startsWith('https://')) throw Error('LOGIN_URL_INVALID');
+            loginInfo.set(a.id, { code: r.userCode, url }); renderAccounts();
           })));
         }
         rows.append(row);
@@ -294,8 +370,9 @@ export function mountClient(host, { request, data, notice }) {
     accountDialog?.renderAccounts?.();
   }
   function newThread() {
+    document.dispatchEvent(new Event('codex-navigation-selected'));
     saveDraft();
-    toolbar.replaceChildren(); history.replaceChildren(); waits.replaceChildren();
+    toolbar.replaceChildren(); history.replaceChildren(); waits.replaceChildren(); requestNodes.clear();
     ++selectionVersion; opening = false; selected = null; active = false; items.clear(); composer.hidden = true;
     const form = el('form', null, 'client-new');
     const heading = el('h2', 'Ny konversation');
@@ -317,19 +394,25 @@ export function mountClient(host, { request, data, notice }) {
     const writeLabel = el('label', null, 'client-check'); writeLabel.append(write, document.createTextNode('Tillåt filändringar i en separat arbetskopia'));
     const tree = select('Arbetskopia'); option(tree, '', 'Skapa en ny vid start');
     const treeLabel = el('label', 'Arbetskopia'); treeLabel.append(tree); treeLabel.hidden = true;
+    const base = select('Basgren');
+    const baseLabel = el('label', 'Bas för ny arbetskopia'); baseLabel.append(base); baseLabel.hidden = true;
     const task = select('Utvecklingsuppgift'); option(task, '', 'Ingen befintlig uppgift');
     const taskLabel = el('label', 'Koppla till uppgift'); taskLabel.append(task); taskLabel.hidden = true;
     function trees() {
       tree.replaceChildren(); option(tree, '', 'Skapa en ny vid start');
+      base.replaceChildren(); option(base, '', 'Projektets utvecklingsgren');
+      for (const w of (data()?.worktrees || []).filter(w => w.projectId === project.value && w.branch))
+        option(base, w.branch, w.branch);
       task.replaceChildren(); option(task, '', 'Ingen befintlig uppgift');
       for (const t of (data()?.tasks || []).filter(t => t.projectId === project.value)) option(task, t.id, t.title);
       for (const t of (data()?.worktrees || []).filter(t => t.projectId === project.value && !t.protected))
         option(tree, t.id, t.branch || t.path);
     }
     project.onchange = trees; trees();
-    write.onchange = () => { treeLabel.hidden = taskLabel.hidden = !write.checked; };
+    write.onchange = () => { treeLabel.hidden = taskLabel.hidden = !write.checked; baseLabel.hidden = !write.checked || !!tree.value; };
+    tree.onchange = () => { baseLabel.hidden = !write.checked || !!tree.value; };
     account.onchange = () => call(() => loadModels(account.value || accountChoice()));
-    advanced.append(accountLabel, modelLabel, effortLabel, writeLabel, treeLabel, taskLabel);
+    advanced.append(accountLabel, modelLabel, effortLabel, writeLabel, treeLabel, baseLabel, taskLabel);
     const submit = el('button', 'Starta och skicka', 'button client-primary'); submit.type = 'submit';
     const startId = crypto.randomUUID(); let submitted = false, preparedTreeId = null;
     form.onsubmit = e => {
@@ -342,7 +425,7 @@ export function mountClient(host, { request, data, notice }) {
         try {
           let treeId = write.checked ? tree.value || null : null;
           if (write.checked && !treeId) {
-            preparedTreeId ||= (await rpc('worktree', { projectId: project.value })).id;
+            preparedTreeId ||= (await rpc('worktree', { projectId: project.value, baseBranch: base.value || null })).id;
             treeId = preparedTreeId;
           }
           else if (treeId) {
@@ -351,10 +434,12 @@ export function mountClient(host, { request, data, notice }) {
           }
           const modelChoice = model.value || null, effortChoice = effort.value || null;
           started = await rpc('start', { projectId: project.value, worktreeId: treeId, writable: write.checked,
-            taskId: write.checked ? task.value || null : null, title: 'Codex-arbete',
+            taskId: write.checked ? task.value || null : null, title: value.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 100),
             accountId: account.value || null, model: modelChoice, requestId: startId });
           const fields = { accountId: started.accountId, threadId: started.thread.id };
           await refresh(); await openThread(fields);
+          if ([...model.options].some(o => o.value === modelChoice)) model.value = modelChoice || '';
+          setEfforts(); if (effortChoice) effort.value = effortChoice; saveSettings();
           input.value = value;
           await rpc('send', { ...fields, text: value, model: modelChoice, effort: effortChoice, requestId: crypto.randomUUID() });
           input.value = ''; try { sessionStorage.removeItem('codex-new-draft'); } catch {}
@@ -374,14 +459,17 @@ export function mountClient(host, { request, data, notice }) {
     items.set(item.id, { ...old, ...item });
   }
   async function openThread(t) {
-    saveDraft(); restoreDraft(t);
+    document.dispatchEvent(new Event('codex-navigation-selected'));
+    saveDraft();
     controls.prepend(model, effort);
     const version = ++selectionVersion;
-    selected = t; items = new Map(); composer.hidden = false; opening = true;
+    selected = t; visibleItems = 300; restoreDraft(t, version);
+    try { localStorage.setItem('codex-client-selected', JSON.stringify({ accountId: t.accountId, threadId: t.threadId })); } catch {}
+     items = new Map(); composer.hidden = false; opening = true;
     const r = await rpc('read', { accountId: t.accountId, threadId: t.threadId });
     if (version !== selectionVersion) return;
     for (const turn of r.thread?.turns || []) for (const item of turn.items || []) putItem(item);
-    const snapshot = await rpc('overview');
+    const snapshot = await rpc('overview', { accountId: t.accountId, threadId: t.threadId });
     if (version !== selectionVersion) return;
     for (const item of snapshot.live?.[t.threadId] || []) putItem(item);
     threadFloor = snapshot.sequence; opening = false;
@@ -389,7 +477,16 @@ export function mountClient(host, { request, data, notice }) {
     const recorded = overview?.threads.find(x => x.threadId === t.threadId);
     if (recorded) recorded.readAt = Date.now();
     active = Boolean(overview?.turns?.[t.threadId]);
-    toolbar.replaceChildren(el('strong', r.thread?.name || t.title || 'Konversation'),
+    const meta = overview?.threads.find(x => x.threadId === t.threadId) || t;
+    const projectName = data()?.projects.find(p => p.id === meta.projectId)?.name || meta.projectId || '';
+    const tree = data()?.worktrees.find(w => w.id === meta.worktreeId);
+    const accountName = overview?.accounts.find(a => a.id === t.accountId)?.name || '';
+    const context = el('div', null, 'client-context');
+    context.append(el('strong', r.thread?.name || t.title || 'Konversation'),
+      el('small', [projectName, tree?.branch || (meta.writable ? 'Separat arbetskopia' : 'Skrivskyddad'),
+        accountName, statusLabels[overview?.status?.[t.threadId]] || 'Redo'].filter(Boolean).join(' · ')));
+    const runStatus = el('small'); runStatus.dataset.runStatus = ''; context.append(runStatus);
+    toolbar.replaceChildren(context,
       button('Fäst / lossa', () => {
         pinned = pinned.includes(t.threadId) ? pinned.filter(x => x !== t.threadId) : [...pinned, t.threadId];
         localStorage.setItem('codex-client-pins', JSON.stringify(pinned)); renderSide();
@@ -403,37 +500,66 @@ export function mountClient(host, { request, data, notice }) {
       })),
       button('Byt namn', () => call(async () => {
         const name = prompt('Trådtitel', r.thread?.name || '');
-        if (name) { await rpc('rename', { ...selectedFields(), name }); await refresh(); toolbar.firstChild.textContent = name; }
+        if (name) { await rpc('rename', { ...selectedFields(), name }); await refresh(); toolbar.firstChild.querySelector('strong').textContent = name; }
       })),
       button('Arkivera', () => call(async () => {
         if (!confirm('Arkivera tråden?')) return;
         await rpc('archive', selectedFields()); selected = null; composer.hidden = true;
         toolbar.replaceChildren(); history.replaceChildren(); await refresh();
       })));
-    renderHistory(); history.scrollTop = scrollPositions.get(draftKey(t)) ?? history.scrollHeight; renderSide(); await loadModels(t.accountId);
+    updateContext(); renderHistory(); history.scrollTop = savedScroll(t) ?? history.scrollHeight;
+    renderSide(); renderWaits(overview?.pending || []); await loadModels(t.accountId);
+    if (version === selectionVersion) restoreSettings(t);
   }
   function renderHistory() {
     const atBottom = history.scrollHeight - history.scrollTop - history.clientHeight < 80;
+    const expanded = new Set([...history.querySelectorAll('details[open]')].map(d => d.dataset.item));
+    const previousTop = history.scrollTop;
     history.replaceChildren();
-    for (const item of items.values()) {
+    const all = [...items.values()];
+    if (all.length > visibleItems) history.append(button('Visa äldre meddelanden', () => {
+      const height = history.scrollHeight; visibleItems += 300; renderHistory();
+      history.scrollTop = history.scrollHeight - height + previousTop;
+    }));
+    for (const item of all.slice(-visibleItems)) {
       const box = el('article', null, 'client-item');
       if (item.type === 'userMessage') {
         box.append(el('strong', 'Du'));
-        for (const part of item.content || []) if (part.type === 'text') box.append(markdown(part.text));
-      } else if (item.type === 'agentMessage') box.append(el('strong', 'Codex'), button('Kopiera text', () => navigator.clipboard.writeText(item.text || '')), markdown(item.text));
+        for (const part of item.content || []) {
+          if (part.type === 'text') box.append(markdown(part.text));
+          else if (part.type === 'image' && /^data:image\/(png|jpeg|webp|gif);base64,/.test(part.url || '')) {
+            const img = el('img'); img.src = part.url; img.alt = 'Bifogad bild'; img.className = 'client-message-image'; box.append(img);
+          }
+        }
+      } else if (item.type === 'agentMessage') box.append(el('strong', 'Codex'),
+        button('Kopiera text', () => navigator.clipboard.writeText(item.text || '')), markdown(item.text));
       else {
-        const d = el('details'); d.append(el('summary', item.type === 'commandExecution' ? 'Kommando · ' + (item.command || '') :
-          item.type === 'fileChange' ? 'Filändringar' : item.type || 'Aktivitet'));
-        const details = item.aggregatedOutput || item.text || JSON.stringify(item.changes || item, null, 2);
-        d.append(el('pre', details)); box.append(d);
+        const d = el('details'); d.dataset.item = item.id; d.open = expanded.has(item.id);
+        const title = item.type === 'commandExecution' ? 'Kommando · ' + (item.command || '') :
+          item.type === 'fileChange' ? 'Filändringar' : item.type === 'turnDiff' ? 'Diff' :
+          item.type === 'turnPlan' ? 'Plan' : item.type || 'Aktivitet';
+        d.append(el('summary', title + (item.status ? ' · ' + item.status : '')));
+        if (item.type === 'turnPlan') {
+          if (item.explanation) d.append(el('p', item.explanation));
+          for (const step of item.plan || []) d.append(el('p', (step.status || '') + ' · ' + step.step));
+        } else {
+          const content = item.aggregatedOutput || item.text || JSON.stringify(item.changes || item, null, 2);
+          d.append(button('Kopiera', () => navigator.clipboard.writeText(content)), el('pre', content));
+        }
+        box.append(d);
       }
       history.append(box);
     }
-    if (atBottom) history.scrollTop = history.scrollHeight;
+    history.scrollTop = atBottom ? history.scrollHeight : previousTop;
   }
   function renderWaits(requests) {
-    pending = requests; waits.replaceChildren();
-    for (const p of requests.filter(p => p.threadId === selected?.threadId)) {
+    pending = requests;
+    const visible = requests.filter(p => p.threadId === selected?.threadId && p.accountId === selected?.accountId);
+    for (const [key, node] of requestNodes) if (!visible.some(p => p.key === key)) {
+      node.remove(); requestNodes.delete(key);
+    }
+    for (const p of visible) {
+      if (requestNodes.has(p.key)) continue;
       const box = el('div', null, 'client-request'); box.append(el('strong', 'Codex väntar på dig'));
       if (p.method === 'item/tool/requestUserInput') {
         const fields = {};
@@ -464,32 +590,49 @@ export function mountClient(host, { request, data, notice }) {
         for (const [label, decision] of [['Godkänn', 'accept'], ['Neka', 'decline']])
           box.append(button(label, () => call(async () => { await rpc('respond', { key: p.key, decision }); await refresh(); })));
       }
-      waits.append(box);
+      requestNodes.set(p.key, box); waits.append(box);
     }
   }
   async function submit(steering = false) {
     if (!selected) return;
-    const value = input.value, fields = selectedFields();
-    if (!value.trim() && !images.length) return;
+    const value = input.value, fields = selectedFields(), sentImages = [...images], sentFiles = [...files];
+    if (!value.trim() && !images.length && !files.length) return;
     send.disabled = steer.disabled = true;
     try {
-      await rpc(steering ? 'steer' : 'send', { ...fields, text: value, images,
+      await rpc(steering ? 'steer' : 'send', { ...fields, text: value, images: sentImages, files: sentFiles,
         model: model.value || null, effort: effort.value || null, requestId: crypto.randomUUID() });
       if (selected && draftKey(selected) === draftKey(fields)) {
-        if (input.value === value) input.value = ''; images = []; imageInput.value = ''; renderImages(); saveDraft();
+        if (input.value === value) input.value = '';
+        images = images.filter((image, index) => index >= sentImages.length || image !== sentImages[index]);
+        files = files.filter((file, index) => index >= sentFiles.length || file !== sentFiles[index]);
+        imageInput.value = ''; renderImages(); saveImages(); saveDraft();
       }
     } catch (e) { notice(e.message + ' · Kontrollera trådens status före nytt försök.', true); }
     finally { send.disabled = steer.disabled = false; }
   }
   composer.onsubmit = e => { e.preventDefault(); void submit(); };
-  async function addImages(files) {
-    for (const f of [...files].slice(0, 4 - images.length)) {
-      if (!['image/png','image/jpeg','image/webp','image/gif'].includes(f.type) || f.size > 1400000) throw Error('Bilden är för stor eller har fel format');
-      images.push(await new Promise((resolve, reject) => {
-        const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(f);
-      }));
+  async function addImages(incoming) {
+    const key = draftKey(selected);
+    if (!key) return;
+    const additions = [], fileAdditions = [];
+    for (const f of [...incoming]) {
+      if (['image/png','image/jpeg','image/webp','image/gif'].includes(f.type)) {
+        if (f.size > 1400000) throw Error('Bilden är för stor');
+        additions.push(await new Promise((resolve, reject) => {
+          const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(f);
+        }));
+      } else {
+        if (f.size > 262144 || !(f.type.startsWith('text/') || /\.(js|ts|json|md|py|sh|ya?ml|csv|txt)$/i.test(f.name)))
+          throw Error('Endast bilder och textfiler upp till tillåten storlek stöds');
+        const text = await f.text();
+        if (text.includes('\0')) throw Error('Binärfilen stöds inte');
+        fileAdditions.push({ name: f.name.replace(/[^a-zA-Z0-9._ -]/g, '_').slice(0, 120), text });
+      }
     }
-    renderImages(); saveDraft();
+    if (draftKey(selected) !== key) return;
+    if (images.length + additions.length > 4 || files.length + fileAdditions.length > 4) throw Error('För många bilagor');
+    images.push(...additions); files.push(...fileAdditions);
+    renderImages(); saveImages(); saveDraft();
   }
   imageInput.onchange = () => call(() => addImages(imageInput.files));
   composer.addEventListener('paste', e => {
@@ -506,10 +649,19 @@ export function mountClient(host, { request, data, notice }) {
     try {
       const r = await rpc('events', { epoch, after: sequence });
       epoch = r.epoch; sequence = r.sequence;
-      if (r.reset) { await refresh(); return; }
+      if (r.reset) {
+        const current = selected;
+        await refresh();
+        if (current && draftKey(selected) === draftKey(current)) await openThread(current);
+        return;
+      }
       let changed = false, refreshNeeded = false;
       for (const e of r.events) {
         const p = e.params || {};
+        if (e.method === 'thread/tokenUsage/updated') {
+          if (overview) overview.usage[p.threadId] = p.tokenUsage;
+          updateContext();
+        }
         if (e.method === 'account/login/completed') {
           loginInfo.delete(e.accountId);
           void call(async () => {
@@ -517,10 +669,20 @@ export function mountClient(host, { request, data, notice }) {
             renderSide(); await loadModels(accountChoice());
           });
         }
-        if (e.method === 'client/request' || e.method === 'serverRequest/resolved' ||
+        if (e.method === 'client/request' || e.method === 'client/disconnected' || e.method === 'serverRequest/resolved' ||
             e.method === 'turn/started' || e.method === 'turn/completed' || e.method.startsWith('account/')) refreshNeeded = true;
         if (opening || e.sequence <= threadFloor || !selected || p.threadId !== selected.threadId || e.accountId !== selected.accountId) continue;
         if ((e.method === 'item/started' || e.method === 'item/completed') && p.item) { putItem(p.item); changed = true; }
+        if (['item/commandExecution/outputDelta', 'item/fileChange/outputDelta'].includes(e.method)) {
+          const old = items.get(p.itemId) || { id: p.itemId, type: e.method.includes('commandExecution') ? 'commandExecution' : 'fileChange' };
+          putItem({ ...old, aggregatedOutput: ((old.aggregatedOutput || '') + p.delta).slice(-200000) }); changed = true;
+        }
+        if (e.method === 'turn/diff/updated') {
+          putItem({ id: 'diff:' + p.turnId, type: 'turnDiff', text: p.diff }); changed = true;
+        }
+        if (e.method === 'turn/plan/updated') {
+          putItem({ id: 'plan:' + p.turnId, type: 'turnPlan', plan: p.plan, explanation: p.explanation }); changed = true;
+        }
         if (e.method === 'item/agentMessage/delta') {
           const old = items.get(p.itemId) || { id: p.itemId, type: 'agentMessage', text: '' };
           putItem({ ...old, text: (old.text || '') + p.delta }); changed = true;
@@ -534,7 +696,11 @@ export function mountClient(host, { request, data, notice }) {
   }
   void call(async () => {
     await refresh(); epoch = overview.epoch; sequence = overview.sequence;
-    newThread();
+    let last;
+    try { last = JSON.parse(localStorage.getItem('codex-client-selected') || 'null'); } catch {}
+    const thread = overview.threads.find(t => t.threadId === last?.threadId && t.accountId === last?.accountId && !t.archived);
+    if (thread) await openThread(thread); else newThread();
   });
+  history.addEventListener('scroll', () => { if (!opening && selected) saveDraft(); }, { passive: true });
   const timer = setInterval(() => { if (!host.isConnected) clearInterval(timer); else void poll(); }, 1000);
 }

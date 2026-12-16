@@ -21,7 +21,7 @@ test('DEV rollback switches releases without altering state or the host service 
   fs.renameSync(current,currentRelease);fs.renameSync(previous,previousRelease);
   fs.writeFileSync(path.join(previousRelease,'launcher'),'#!/bin/sh\necho previous\n',{mode:0o755});
   fs.writeFileSync(path.join(base,'state','store.json'),'preserved');
-  fs.writeFileSync(path.join(mock,'systemctl'),'#!/bin/sh\nexit 0\n',{mode:0o755});
+  fs.writeFileSync(path.join(mock,'systemctl'),'#!/bin/sh\ncase "$*" in *is-active*) exit 1;; *) exit 0;; esac\n',{mode:0o755});
   const launcher=path.join(base,'bin','codex-status-dev');
   fs.copyFileSync(path.join(__dirname,'..','dev','codex-status-dev'),launcher);
   fs.symlinkSync(currentRelease,path.join(base,'current'));

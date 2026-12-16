@@ -64,3 +64,13 @@ Systemd-status visas under Inställningar → Diagnostik. De befintliga tjänste
 | Konton | Separata profiler och tidigare autentiserade tester | Experimentella sessioner används inte; överföring ej verifierad |
 | Kö och redigering | Ej aktiverat | Säker protokollsemantik behöver verifieras |
 | Självutveckling | Separata worktrees och reservationer, DEV-release och rollback | Aktivering kräver att inga DEV-körningar påverkas |
+
+## Mobil klient
+
+| Funktion | Status |
+|---|---|
+| Responsiv navigering och konversation | Implementerad, Chrome med mobilmått testad |
+| Frågor, godkännanden, styrning och avbrott | Syntetiska GUI-prov |
+| Privat åtkomst | Loopback-gateway med parkoppling, HTTPS-origin och sessionsskydd |
+| Bilder och textfiler | Begränsade format och storlekar, lokala utkast |
+| Tailscale | Förberedd konfiguration, verklig mobilanslutning återstår |

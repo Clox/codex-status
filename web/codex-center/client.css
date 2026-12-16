@@ -49,3 +49,48 @@
 .client-account-form button{justify-self:start}
 .client-login-code{display:block;letter-spacing:.15em;font-size:1.15rem}
 @media(max-width:850px){.client-layout{grid-template-columns:1fr}.client-side{min-height:0}.client-main{min-height:350px;padding:16px}}
+.client-context{display:grid;gap:3px;flex:1;min-width:180px}
+.client-context small,.client-inbox small{color:var(--muted);font-size:12px}
+.client-inbox{display:grid;gap:5px;border-bottom:1px solid var(--line);padding-bottom:10px}
+.client-inbox .button{text-align:left;overflow-wrap:anywhere;white-space:normal}
+.client-previews{display:flex;gap:8px;flex-wrap:wrap}
+.client-previews span{display:grid;gap:4px;justify-items:center}
+.client-previews img{height:56px;object-fit:contain}
+.client-request label{display:grid;gap:5px;margin:10px 0}
+.client-layout.client-integrated{grid-template-columns:minmax(0,1fr)}
+#client-navigation .client-side{border:0;padding:12px 0;min-height:0;gap:8px;background:transparent}
+#client-navigation .client-side h2{font-size:15px}
+#client-navigation .client-thread-list{flex:none}
+#client-navigation .client-thread{font-size:13px;padding:7px 5px}
+#client-navigation .client-inbox .button{font-size:11px;padding:5px}
+.ops .sidebar{overflow-y:auto}
+#mobile-menu,#mobile-shade{display:none}
+.client-more-nav summary{padding:9px 10px;color:var(--muted);cursor:pointer;font-size:13px}
+@media(max-width:850px){
+  body,body.ops{min-width:0;width:100%;overflow-x:hidden}
+  #mobile-menu{display:block;position:sticky;top:0;z-index:11;width:100%;padding:12px 16px;text-align:left;background:var(--side);color:var(--text);border:0;border-bottom:1px solid var(--line);font-size:16px}
+  .ops .shell,.shell{display:block;min-height:calc(100dvh - 45px)}
+  .ops .sidebar,.sidebar{display:none;position:fixed;inset:0 auto 0 0;width:min(320px,86vw);height:100dvh;z-index:13;overflow-y:auto;padding:16px;background:var(--side)}
+  .mobile-menu-open .sidebar{display:flex}
+  .mobile-menu-open #mobile-shade{display:block;position:fixed;inset:0;background:#0009;z-index:12}
+  .ops .main,.main{padding:14px 12px 24px}
+  .topbar,.ops .topbar{align-items:start;margin-bottom:12px;gap:6px}
+  .topbar-status .updated,.topbar .eyebrow{display:none}
+  .ops h1{font-size:23px}
+  .client-layout,.client-layout.client-integrated{display:block}
+  .client-main,.client-layout .client-main{min-height:calc(100dvh - 132px);padding:10px;border-radius:8px;gap:8px}
+  .client-history{max-height:calc(100dvh - 340px);min-height:150px;overflow:auto}
+  .client-toolbar,.client-controls{gap:6px}
+  .ops .client-toolbar .button,.ops .client-controls .button,.client-request .button{min-height:40px;padding:8px 10px;font-size:13px}
+  .client-context{flex-basis:100%}
+  .client-composer textarea{min-height:80px;font-size:16px}
+  .client-controls select,.client-controls input{font-size:16px;flex:1 1 125px;width:0;min-width:0}
+  .client-request input,.client-request select,.client-dialog input,.client-new input,.client-new select{font-size:16px;min-height:42px}
+  .client-dialog{width:calc(100vw - 20px);max-height:90dvh;padding:14px}
+  .client-markdown table{display:block;overflow-x:auto;max-width:100%}
+  .client-item{margin:5px 0;padding:7px 2px}
+  .ops .table-wrap,.client-code,.client-item pre{overflow-x:auto;max-width:100%}
+  .ops .grid.two,.ops .form-grid{grid-template-columns:1fr}
+  .ops .form-grid .span-two{grid-column:auto}
+}
+.client-message-image{max-width:min(100%,480px);max-height:300px;object-fit:contain}

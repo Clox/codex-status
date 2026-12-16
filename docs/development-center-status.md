@@ -306,3 +306,10 @@ Samordningsuppgiften `status-client` behåller sin reservation för granskning.
 Fyra separata konton verifierades som inloggade. Två samtidiga
 skrivskyddade modellkörningar slutfördes med OK och utan verktyg.
 Det fjärde kontot testades enbart för inloggning.
+
+## Primär klient och mobilåtkomst
+
+Fortsatt arbete finns på `codex/status-primary-client`. Se
+[utvecklingsläget och samtliga 16 etapper](codex-primary-client-progress.md)
+för reservation, verifiering och kvarstående arbete. Privat mobilgateway
+använder samma klienttjänst. Ingen Tailscale-konfiguration ändras automatiskt.

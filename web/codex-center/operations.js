@@ -45,9 +45,14 @@ function goto(page, params={}) {
   const hash='#'+page+(q.size?'?'+q:'');
   if(location.hash===hash) route(); else location.hash=hash;
 }
+function setMobileMenu(open) {
+  document.body.classList.toggle('mobile-menu-open',open);
+  $('mobile-menu').setAttribute('aria-expanded',String(open)); $('mobile-shade').hidden=!open;
+}
 function route() {
+  setMobileMenu(false);
   const [page,query='']=location.hash.slice(1).split('?');
-  state.page=nav.some(n=>n[0]===page)?page:'overview';
+  state.page=nav.some(n=>n[0]===page)?page:'client';
   const params=new URLSearchParams(query);
   state.filters=Object.fromEntries(params);
   const p=pagePrefs();
@@ -63,6 +68,13 @@ function navigation() {
   for(const [id,title,icon] of nav) {
     const b=btn('',()=>goto(id),'nav-item'+(state.page===id?' active':''));
     add(b,el('span',icon,'nav-icon'),el('span',title)); root.append(b);
+  }
+  if(state.page==='client') {
+    const more=el('details',null,'client-more-nav'); more.append(el('summary','Kontrollcenter'));
+    for(const [id,title,icon] of nav.filter(n=>!['client','overview','queue'].includes(n[0]))) {
+      const b=btn('',()=>goto(id),'nav-item'); add(b,el('span',icon,'nav-icon'),el('span',title)); more.append(b);
+    }
+    root.append(more);
   }
 }
 function section(title, content) { const n=el('section',null,'section'); add(n,el('h2',title),content); return n; }
@@ -263,12 +275,12 @@ function setup() {
   document.querySelector('.brand strong').textContent='Codex Status DEV';
   document.querySelector('.brand small').textContent='Separat datalager';
   $('mode-badge').textContent=state.page==='client'?'DEV · Codex-klient':'DEV · skrivskyddade källor'; $('mode-badge').className='badge readonly';
-  $('service-label').textContent='DEV · skrivskyddade källor'; $('service-dot').classList.add('online');
+  $('service-label').textContent='DEV · lokal klient'; $('service-dot').classList.add('online');
   const root=$('page');root.replaceChildren();
   if(!state.ops) {root.append(empty('Läser lokala data…'));return;}
   if(state.page==='client') {
     const host=el('div',null,'client-host'); root.append(host);
-    import('/client.js').then(m=>{if(host.isConnected)m.mountClient(host, { request, data:()=>state.ops, notice });})
+    import('/client.js').then(m=>{if(host.isConnected)m.mountClient(host, { request, data:()=>state.ops, notice, navigationHost:$('client-navigation') });})
       .catch(e=>notice(e.message,true));
     return;
   }
@@ -624,6 +636,14 @@ async function start() {
   state.token=(await request('/api/bootstrap')).token;
   await load(true);
   window.addEventListener('hashchange',route);
+  if(location.hostname.endsWith('.ts.net')) {
+    const form=el('form'); form.method='post'; form.action='/logout';
+    const b=el('button','Logga ut från mobil'); b.type='submit'; form.append(b); $('main-sidebar').append(form);
+  }
+  $('mobile-menu').onclick=()=>setMobileMenu(!document.body.classList.contains('mobile-menu-open'));
+  $('mobile-shade').onclick=()=>setMobileMenu(false);
+  document.addEventListener('codex-navigation-selected',()=>setMobileMenu(false));
+  document.addEventListener('keydown',e=>{if(e.key==='Escape')setMobileMenu(false);});
   let scrollTimer;
   window.addEventListener('scroll',()=>{
     const page=state.page, y=window.scrollY;

@@ -9,6 +9,10 @@ command -v systemd-run >/dev/null
 command -v node >/dev/null
 command -v curl >/dev/null
 systemctl --user show-environment >/dev/null
+if [[ -L $base/current ]] && systemctl --user is-active --quiet codex-status-dev-client.service; then
+  echo 'Aktiv klient. Förbered med dev/stage-codex-status-dev och aktivera separat.' >&2
+  exit 1
+fi
 mkdir -p "$base/releases" "$base/state" "$base/bin" "$applications"
 chmod 700 "$base" "$base/state" "$base/bin"
 release=$(mktemp -d "$base/releases/release.XXXXXXXX")
@@ -21,6 +25,8 @@ if [[ -L $base/current && -f $base/bin/codex-status-dev ]]; then
   ln -sfn "$previous" "$base/previous"
 fi
 install -m 0755 "$source_dir/dev/codex-status-dev" "$release/launcher"
+mkdir -p "$release/systemd"
+install -m 0644 "$source_dir/systemd/codex-status-dev-mobile.service" "$release/systemd/codex-status-dev-mobile.service"
 install -m 0755 "$source_dir/dev/codex-status-dev" "$base/bin/codex-status-dev"
 {
   # A Codex session may itself run with an isolated XDG environment. The DEV

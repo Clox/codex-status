@@ -55,7 +55,7 @@ test('isolated accounts, explicit selection and durable request deduplication', 
   await assert.rejects(m.dispatch({ action: 'send', ...fields, text: 'hello', requestId: 'message1' }), /REQUEST_ALREADY_SENT/);
   await assert.rejects(m.dispatch({ action: 'send', ...fields, text: 'hello', requestId: 'message2' }), /TURN_ALREADY_ACTIVE/);
   await m.dispatch({ action: 'interrupt', ...fields });
-  servers[0].emit('notification', { method: 'turn/completed', params: { threadId: r.thread.id, turn: { id: 'turn' } } });
+  servers[0].emit('notification', { method: 'turn/completed', params: { threadId: r.thread.id, turn: { id: m.turns.get(r.thread.id) } } });
   assert.equal((await m.dispatch({ action: 'overview' })).turns[r.thread.id], undefined);
 });
 
@@ -64,7 +64,10 @@ test('approval requires an explicit response and unsupported requests are reject
   const a = await m.dispatch({ action: 'register', name: 'A' });
   await m.server(a.id);
   const s = servers[0];
-  s.emit('request', { id: 8, method: 'item/commandExecution/requestApproval', params: { threadId: 'thread', command: 'pwd' } });
+  const r = await m.dispatch({ action: 'start', accountId: a.id, projectId: 'test', requestId: 'start' });
+  await m.dispatch({ action: 'send', accountId: a.id, threadId: r.thread.id, text: 'test', requestId: 'send' });
+  s.emit('request', { id: 8, method: 'item/commandExecution/requestApproval', params: {
+    threadId: r.thread.id, turnId: m.turns.get(r.thread.id), command: 'pwd' } });
   assert.equal(s.response, undefined);
   const p = (await m.dispatch({ action: 'overview' })).pending[0];
   await assert.rejects(m.dispatch({ action: 'respond', key: p.key, decision: 'acceptForSession' }), /INVALID_DECISION/);
@@ -168,15 +171,18 @@ test('reconnection snapshots preserve streamed text and reject stale cursors', a
   const { manager: m, servers } = fixture(t);
   const a = await m.dispatch({ action: 'register', name: 'A' });
   await m.server(a.id);
+  const r = await m.dispatch({ action: 'start', accountId: a.id, projectId: 'test', requestId: 'start' });
+  const thread = r.thread.id;
   const s = servers[0], epoch = m.epoch;
-  s.emit('notification', { method: 'item/started', params: { threadId: 'thread', item: { id: 'item', type: 'agentMessage', text: '' } } });
-  s.emit('notification', { method: 'item/agentMessage/delta', params: { threadId: 'thread', itemId: 'item', delta: 'Hej ' } });
-  const first = await m.dispatch({ action: 'overview' });
-  assert.equal(first.live.thread[0].text, 'Hej ');
-  s.emit('notification', { method: 'item/agentMessage/delta', params: { threadId: 'thread', itemId: 'item', delta: 'världen' } });
+  s.emit('notification', { method: 'item/started', params: { threadId: thread, item: { id: 'item', type: 'agentMessage', text: '' } } });
+  s.emit('notification', { method: 'item/agentMessage/delta', params: { threadId: thread, itemId: 'item', delta: 'Hej ' } });
+  const fields = { accountId: a.id, threadId: thread };
+  const first = await m.dispatch({ action: 'overview', ...fields });
+  assert.equal(first.live[thread][0].text, 'Hej ');
+  s.emit('notification', { method: 'item/agentMessage/delta', params: { threadId: thread, itemId: 'item', delta: 'världen' } });
   const events = await m.dispatch({ action: 'events', epoch, after: first.sequence });
   assert.equal(events.events.length, 1);
-  assert.equal((await m.dispatch({ action: 'overview' })).live.thread[0].text, 'Hej världen');
+  assert.equal((await m.dispatch({ action: 'overview', ...fields })).live[thread][0].text, 'Hej världen');
   assert.equal((await m.dispatch({ action: 'events', epoch: 'old', after: 0 })).reset, true);
 });
 
@@ -185,8 +191,10 @@ test('question choices are validated and responses cannot be replayed', async t 
   const a = await m.dispatch({ action: 'register', name: 'A' });
   await m.server(a.id);
   const s = servers[0];
+  const r = await m.dispatch({ action: 'start', accountId: a.id, projectId: 'test', requestId: 'start' });
+  await m.dispatch({ action: 'send', accountId: a.id, threadId: r.thread.id, text: 'test', requestId: 'send' });
   const request = { id: 12, method: 'item/tool/requestUserInput',
-    params: { threadId: 'thread', questions: [{ id: 'q', options: [{ label: 'Yes' }], isOther: false }] } };
+    params: { threadId: r.thread.id, turnId: m.turns.get(r.thread.id), questions: [{ id: 'q', options: [{ label: 'Yes' }], isOther: false }] } };
   s.emit('request', request);
   const key = (await m.dispatch({ action: 'overview' })).pending[0].key;
   await assert.rejects(m.dispatch({ action: 'respond', key, answers: { q: 'No' } }), /INVALID_ANSWERS/);
@@ -194,4 +202,73 @@ test('question choices are validated and responses cannot be replayed', async t 
   await assert.rejects(m.dispatch({ action: 'respond', key, answers: { q: 'Yes' } }), /REQUEST_EXPIRED/);
   s.emit('request', request);
   assert.notEqual((await m.dispatch({ action: 'overview' })).pending[0].key, key);
+});
+
+test('late approvals cannot target another thread or a completed turn', async t => {
+  const {manager:m,servers}=fixture(t);
+  const a=await m.dispatch({action:'register',name:'A'});
+  const r=await m.dispatch({action:'start',accountId:a.id,projectId:'test',requestId:'start'});
+  const fields={accountId:a.id,threadId:r.thread.id};
+  await m.dispatch({action:'send',...fields,text:'test',requestId:'send'});
+  const turn=m.turns.get(fields.threadId), server=servers[0];
+  server.emit('request',{id:20,method:'item/fileChange/requestApproval',
+    params:{threadId:fields.threadId,turnId:turn}});
+  const key=(await m.dispatch({action:'overview'})).pending[0].key;
+  server.emit('notification',{method:'turn/completed',params:{threadId:fields.threadId,turn:{id:turn,status:'completed'}}});
+  await assert.rejects(m.dispatch({action:'respond',key,decision:'accept'}),/REQUEST_EXPIRED/);
+  server.emit('request',{id:21,method:'item/fileChange/requestApproval',
+    params:{threadId:fields.threadId,turnId:turn}});
+  assert.equal(server.rejection,21);
+});
+
+test('maintenance refuses active work and blocks new actions while locked', async t => {
+  const {manager:m}=fixture(t);
+  const a=await m.dispatch({action:'register',name:'A'});
+  const r=await m.dispatch({action:'start',accountId:a.id,projectId:'test',requestId:'start'});
+  await m.dispatch({action:'send',accountId:a.id,threadId:r.thread.id,text:'test',requestId:'send'});
+  await assert.rejects(m.dispatch({action:'maintenance-lock'}),/CLIENT_NOT_QUIESCENT/);
+  m.turns.clear();
+  await m.dispatch({action:'maintenance-lock'});
+  await assert.rejects(m.dispatch({action:'register',name:'B'}),/CLIENT_MAINTENANCE/);
+  await m.dispatch({action:'maintenance-unlock'});
+  await m.dispatch({action:'rename-account',accountId:a.id,name:'Renamed'});
+  assert.equal((await m.dispatch({action:'overview'})).accounts[0].name,'Renamed');
+});
+
+test('ambiguous start is never retried until explicitly reconciled', async t => {
+  const {manager:m,servers}=fixture(t);
+  const a=await m.dispatch({action:'register',name:'A'});
+  const r=await m.dispatch({action:'start',accountId:a.id,projectId:'test',requestId:'start'});
+  const fields={accountId:a.id,threadId:r.thread.id}, server=servers[0], original=server.request.bind(server);
+  server.request=async(method,p)=>{if(method==='turn/start') throw Error('APP_SERVER_TIMEOUT');return original(method,p);};
+  await assert.rejects(m.dispatch({action:'send',...fields,text:'test',requestId:'one'}),/TIMEOUT/);
+  await assert.rejects(m.dispatch({action:'send',...fields,text:'test',requestId:'two'}),/REQUIRES_REVIEW/);
+  await m.dispatch({action:'resume',...fields});
+  assert.equal(m.status.get(fields.threadId),'ready');
+});
+
+test('new worktrees use the configured development branch and validate overrides', async t => {
+  const {manager:m,project,storePath}=fixture(t);
+  const {transact}=require('../lib/codex-center-store');
+  const git=(...args)=>execFileSync('git',['-C',project,...args],{encoding:'utf8'}).trim();
+  const original=git('rev-parse','HEAD');
+  git('branch','canonical');
+  git('-c','user.name=Test','-c','user.email=test@example.test','commit','-q','--allow-empty','-m','later');
+  transact(storePath,s=>{s.projects[0].developmentBranch='canonical';});
+  const tree=await m.dispatch({action:'worktree',projectId:'test'});
+  assert.equal(execFileSync('git',['-C',tree.path,'rev-parse','HEAD'],{encoding:'utf8'}).trim(),original);
+  assert.equal(tree.baseBranch,'canonical');
+  await assert.rejects(m.dispatch({action:'worktree',projectId:'test',baseBranch:'--bad'}),/BRANCH_INVALID/);
+});
+
+test('text attachments are bounded and passed as data', async t => {
+  const {manager:m,servers}=fixture(t);
+  const a=await m.dispatch({action:'register',name:'A'});
+  const r=await m.dispatch({action:'start',accountId:a.id,projectId:'test',requestId:'start'});
+  const fields={accountId:a.id,threadId:r.thread.id};
+  await m.dispatch({action:'send',...fields,files:[{name:'example.txt',text:'hello'}],requestId:'one'});
+  const input=servers[0].calls.find(c=>c.method==='turn/start').params.input;
+  assert.match(input[0].text,/example.txt/);
+  m.turns.clear();
+  await assert.rejects(m.dispatch({action:'send',...fields,files:[{name:'../secret',text:'x'}],requestId:'two'}),/INVALID_FILES/);
 });

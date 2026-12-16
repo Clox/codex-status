@@ -1,0 +1,81 @@
+# Codex Status som primär klient
+
+## Arbetsläge 2026-12-16
+
+Utvecklingsgren `codex/status-primary-client` i arbetskopian
+`~/.local/share/codex-status/instances/rosetta/codex-home/worktrees/status-primary-client/codex-status`.
+DEV-uppgift `status-primary-client`, arbetskopia `wt-7c6f6f9baa031c425277`,
+reservation `res-f8cc9ee1-07e3-4f7a-9156-8476b2e44908`.
+Reservationen behålls för granskning. Git-loggen visar exakta checkpoints.
+
+| Etapp | Läget | Verifiering och återstående arbete |
+|---|---|---|
+| 1 Övergång | Klar | Återanvändbar instruktion i [desktop-retirement-prompt.md](desktop-retirement-prompt.md). Ingen migrering. |
+| 2 Samtal | Delvis | Start, läsning, strömning, resume, fork, namn, arkiv, modell och nivå finns. Kö och redigering av skickade meddelanden saknar verifierad säker semantik. |
+| 3 Frågor | Delvis | Fritext, alternativ, egna svar och godkänn/nekande finns. GUI testat med syntetiska händelser. Planläge och fler godkännandetyper kräver versionsbundet stöd. |
+| 4 Inkorg | Delvis | Klientens väntande frågor, resultat och fel visas. Uppgiftsgranskning och äldre externa trådar finns i kontrollcentret. Gemensam kvittering mellan alla källor återstår. |
+| 5 Gränssnitt | Delvis | Konversationsnavigering i huvudpanelen, projektgrupper, sökning, fästen och mobilmeny. Fullständiga projektfästen och integrerad arbetskö återstår. |
+| 6 Aktivitet | Delvis | Markdown, kod, bilder, textfiler, kommandoutdata, diff och plan från protokollhändelser. Binärfiler utöver bilder och säkra lokala filöppningar återstår. |
+| 7 Konton | Delvis | Separata profiler, inloggning, utloggning, namn, kvot, modeller och val. Tidigare fyra autentiserade profiler verifierade. Ny interaktiv inloggning ej testad denna omgång. |
+| 8 Kontobunden historik | Klar enligt vald begränsning | Trådar stannar i samma profil. Experimentella sessioner används inte. Säker överföring mellan konton ej verifierad. |
+| 9 Äldre system | Delvis | Befintlig matris och arkitektur beskriver ersättningar. Full inventering av lokala timers och terminalberoenden inför avveckling återstår. Äldre system bevaras. |
+| 10 Samordning | Delvis | Skrivande tråd kräver verifierad reservation. Ny worktree utgår från konfigurerad utvecklingsgren eller uttryckligt vald bas. Reservationen är samordning och ingen teknisk skrivspärr för externa processer. |
+| 11 Återhämtning | Delvis | GUI återansluter, okända tillstånd spärrar omsändning. Tjänstekrasch förlorar väntande frågor och kräver granskning. Utkast sparas lokalt per webbläsare. |
+| 12 Praktiska tester | Delvis | Installerad App Server testad mot lokal syntetisk modell. Chrome testad med syntetiska frågor, nekande, styrning, avbrott och omladdning. Verkligt autentiserat utvecklingsprov återstår. |
+| 13 Självutveckling | Delvis | Uppgift och reservation registrerade. Separat staging och underhållslås för aktivering och rollback. Äldre aktiv DEV saknar låset och måste stoppas efter manuell kontroll innan första aktivering. |
+| 14 Prioritering | Klar | Desktop-migrering, Quire och schemalagd utveckling ingår inte. |
+| 15 Säkerhet | Delvis | Regression, protokoll, samtidighet, säkerhets- och GUI-tester finns. Ingen automatisk merge eller produktionsdriftsättning. |
+| 16 Leverans | Delvis | DEV kan förberedas separat. Aktivering och verklig pilot återstår enligt säkerhetsgränserna. |
+
+## Mobil och Tailscale
+
+Samma webbgränssnitt, klienttjänst, kontoprofiler och projektlager används.
+Mobilgatewayen lyssnar endast på loopback och kräver en lokalt genererad
+256-bitars parkopplingsnyckel. Sessioner har Secure-, HttpOnly- och
+SameSite=Strict-cookie och åtta timmars livslängd. POST kräver exakt
+konfigurerat HTTPS-ursprung. Gatewayen tillåter endast uttryckligen listade
+API-anrop och litar inte på vidarebefordrade identitetshuvuden. Det lokala
+kontrollcentrets administrationsåtgärder är inte exponerade via gatewayen.
+Tailscale Serve ger privat HTTPS inom tailnet enligt dess åtkomstregler.
+Använd aldrig Funnel för denna tjänst.
+
+Efter säker DEV-aktivering kan användaren välja ett ledigt HTTPS-portnummer,
+kontrollera tailnet-regler och initiera med följande kommandon. Kontrollera
+först `tailscale serve status` så att befintliga tjänster lämnas orörda.
+
+```bash
+~/.local/share/codex-status-dev/bin/codex-status-dev mobile-init https://DIN-VARD.tailnet.ts.net:8447
+~/.local/share/codex-status-dev/bin/codex-status-dev mobile-code
+```
+
+Parkopplingsnyckeln visas endast av det uttryckliga lokala kommandot. Hantera
+den som ett lösenord. Installera den frivilliga användartjänsten från den
+aktiva releasens `systemd/codex-status-dev-mobile.service`, kör
+`systemctl --user daemon-reload` och `systemctl --user start codex-status-dev-mobile`.
+Tjänsten startar bakgrundsservern utan att öppna GUI. Konfigurera därefter
+privat Serve med `tailscale serve --bg --https=8447 http://127.0.0.1:8768`.
+Verifiera att status visar enbart tailnet och att rätt enheter tillåts.
+Stoppa gatewayen med `systemctl --user stop codex-status-dev-mobile`.
+Avsluta endast den egna Serve-konfigurationen med
+`tailscale serve --https=8447 off`. Ändra inte andra Serve-portar.
+Mobilen behöver Tailscale och parkopplingsnyckeln. Utkast är lokala per
+webbläsare, medan skickade meddelanden och körningar delas.
+
+Se [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve).
+Ingen Serve- eller Funnel-konfiguration ändras av installationen.
+
+## Release och test
+
+`dev/stage-codex-status-dev` skapar en release och länken `staged`.
+`dev/activate-codex-status-dev` kräver att klienten kan låsas för underhåll.
+En äldre klient utan låsstöd blockeras. Kontrollera dess pågående körningar
+innan den stoppas manuellt. Aktivering bevarar föregående release.
+Efter aktivering startas DEV med `codex-status-dev open`. Rollback använder
+`codex-status-dev rollback` och samma underhållskontroll i den nya launchern.
+
+Chrome-provet `node dev/probe-client-gui.js` använder isolerad profil och
+syntetiska protokollhändelser. Sätt `MOBILE=1` för 390 × 844 och
+`MOBILE_GATEWAY=1` för lokal HTTPS-gateway med tillfälligt testcertifikat.
+`python3 dev/probe-client-transport.py` och
+`python3 dev/probe-client-approval.py` använder installerad App Server mot
+syntetisk modell. Dessa prov använder ingen riktig modellkvot.
