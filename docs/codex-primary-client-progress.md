@@ -370,3 +370,18 @@ Chrome provades i 1440 × 900 och 390 × 844. Proven omfattade trådhistorik,
 strömning, navigation, kö, frågor, godkännanden, styrning, avbrott och utkast.
 Desktopprovet kontrollerade även sidopanelens storlek och kollaps.
 GUI-proven använder syntetiska protokollhändelser.
+
+### Förberedd DEV
+
+`release.xC2tcA` är förberedd från `5fc264d59695a659afd43fc60804fbb9a3be11aa`.
+Kontrollsumman verifierades. Aktiv release är fortsatt `release.OVnMGtvU`.
+Inga tjänster startades om och ingen aktivering utfördes.
+
+När utvecklingstråden är klar och klienten är i vila kan kandidaten aktiveras
+från datorns terminal med
+`~/.local/share/codex-status-dev/bin/codex-status-dev activate-pending release.xC2tcA`.
+Underhållslåset blockerar aktivering vid pågående eller osäkert arbete.
+Öppna därefter med `~/.local/share/codex-status-dev/bin/codex-status-dev open`.
+För återställning när klienten är i vila används samma program med
+`rollback`, följt av `open`. Vid behov startas mobilgatewayen med
+`systemctl --user start codex-status-dev-mobile.service`.
