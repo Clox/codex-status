@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+base="$HOME/.local/share/codex-status-dev"
+# Seccomp keeps the process reader from writing files. Its stdout contains
+# only instance names, identifiers and verified process counts.
+/usr/bin/python3 "$base/current/bin/codex-center-dev-seccomp.py" \
+  "$dev_node" "$base/current/bin/codex-center-dev-processes.js" | \
+  /usr/bin/bwrap --die-with-parent --new-session --cap-drop ALL \
+    --ro-bind / / --bind "$base/state" "$base/state" --tmpfs /tmp --dev /dev --proc /proc \
+    --unsetenv NODE_OPTIONS --unsetenv LD_PRELOAD --unsetenv CODEX_CENTER_WEB_DIR \
+    --setenv CODEX_CENTER_STORE "$base/state/store.json" --setenv GIT_OPTIONAL_LOCKS 0 \
+    "$dev_node" "$base/current/bin/codex-center-dev-server.js"

@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+base="$HOME/.local/share/codex-status-dev"
+applications="$HOME/.local/share/applications"
+command -v bwrap >/dev/null
+command -v systemd-run >/dev/null
+command -v node >/dev/null
+command -v curl >/dev/null
+systemctl --user show-environment >/dev/null
+mkdir -p "$base/releases" "$base/state" "$base/bin" "$applications"
+chmod 700 "$base" "$base/state" "$base/bin"
+release=$(mktemp -d "$base/releases/release.XXXXXXXX")
+cp -a "$source_dir/bin" "$source_dir/lib" "$source_dir/web" "$release/"
+install -m 0755 "$source_dir/dev/codex-status-dev" "$base/bin/codex-status-dev"
+{
+  # A Codex session may itself run with an isolated XDG environment. The DEV
+  # launcher reads the desktop user's ordinary locations unless overridden.
+  printf 'dev_config_home=%q\n' "${CODEX_STATUS_DEV_CONFIG_HOME:-$HOME/.config}"
+  printf 'dev_cache_home=%q\n' "${CODEX_STATUS_DEV_CACHE_HOME:-$HOME/.cache}"
+  printf 'dev_data_home=%q\n' "${CODEX_STATUS_DEV_DATA_HOME:-$HOME/.local/share}"
+  printf 'dev_codex_home=%q\n' "${CODEX_STATUS_DEV_CODEX_HOME:-$HOME/.codex}"
+  printf 'dev_node=%q\n' "$(command -v node)"
+} > "$base/environment.sh"
+chmod 600 "$base/environment.sh"
+ln -sfn "$release" "$base/current"
+for action in open stop; do
+  if [[ $action == open ]]; then name='Codex Status DEV'; else name='Codex Status DEV – Stoppa'; fi
+  {
+    printf '[Desktop Entry]\nType=Application\nName=%s\n' "$name"
+    printf 'Exec="%s" %s\n' "$base/bin/codex-status-dev" "$action"
+    printf 'Icon=applications-development\nTerminal=false\nCategories=Development;\n'
+  } > "$applications/codex-status-dev$([[ $action == stop ]] && printf '%s' '-stop' || true).desktop"
+done
+printf 'DEV installerad. Starta Codex Status DEV från programmenyn.\n'

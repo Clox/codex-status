@@ -12,6 +12,7 @@ const state = {
   snapshot: null,
   worktrees: null,
   worktreeDisk: false,
+  devProjectId: null,
   tasks: null,
   threads: null,
   projects: null,
@@ -191,7 +192,7 @@ function renderOverview() {
       button(instance.state === 'running' ? 'Aktivera' : 'Starta', async () => {
         try { const result = await post(`/api/instances/${encodeURIComponent(instance.id)}/open`, {}); showNotice(result.action === 'started' ? 'Instansen startades.' : 'Instansen aktiverades.'); }
         catch {}
-      }, { kind: 'primary', small: true, disabled: instance.state === 'unknown', title: instance.state === 'unknown' ? 'Processägarskapet är osäkert.' : '' }));
+      }, { kind: 'primary', small: true, disabled: state.bootstrap?.sourceReadOnly || instance.state === 'unknown', title: state.bootstrap?.sourceReadOnly ? 'DEV läser instanser skrivskyddat.' : instance.state === 'unknown' ? 'Processägarskapet är osäkert.' : '' }));
     append(row, copy, controls);
     instanceCard.append(row);
   }
@@ -232,7 +233,7 @@ function renderInstances() {
       button(instance.state === 'running' ? 'Aktivera' : 'Starta', async () => {
         try { const result = await post(`/api/instances/${encodeURIComponent(instance.id)}/open`, {}); showNotice(result.action === 'started' ? 'Instansen startades.' : 'Instansen aktiverades.'); }
         catch {}
-      }, { kind: 'primary', disabled: instance.state === 'unknown' }));
+      }, { kind: 'primary', disabled: state.bootstrap?.sourceReadOnly || instance.state === 'unknown', title: state.bootstrap?.sourceReadOnly ? 'DEV läser instanser skrivskyddat.' : '' }));
     append(row, info, controls);
     panel.append(row);
   }
@@ -241,9 +242,11 @@ function renderInstances() {
 
 function renderAccounts() {
   const accountView = state.accountView || state.snapshot?.accountView;
-  append(pageRoot, intro('Kvoter visas från den befintliga lokala verifieringscachen. Kontobyte använder den befintliga verifierade instansvägen och körs endast efter att du väljer åtgärden.'));
+  append(pageRoot, intro(state.bootstrap?.sourceReadOnly
+    ? 'Kvoter visas från den befintliga lokala verifieringscachen. Kontobyte är avstängt i DEV.'
+    : 'Kvoter visas från den befintliga lokala verifieringscachen. Kontobyte använder den befintliga verifierade instansvägen och körs endast efter att du väljer åtgärden.'));
   const notice = make('div', null, 'callout info');
-  notice.textContent = 'Kontoetiketter och kvoter kommer från lokala metadata och cachade serverobservationer. Inga autentiseringsuppgifter visas. Ett konto kan bara bytas efter bekräftelse och befintliga säkerhetskontroller.';
+  notice.textContent = 'Kontoetiketter och kvoter kommer från lokala metadata och cachade serverobservationer. Inga autentiseringsuppgifter visas. ' + (state.bootstrap?.sourceReadOnly ? 'Konton kan inte ändras här.' : 'Ett konto kan bara bytas efter bekräftelse och befintliga säkerhetskontroller.');
   pageRoot.append(notice);
   const panel = card();
   const rows = accountView?.accounts || [];
@@ -266,7 +269,7 @@ function renderAccounts() {
         const result = await post('/api/accounts/switch', { instanceId: account.instanceId, accountRef: account.accountRef });
         showNotice(`Kontot byttes i ${result.instanceId}.`);
       } catch {}
-    }, { kind: account.active ? '' : 'primary', small: true, disabled: account.active || !account.accountRef });
+    }, { kind: account.active ? '' : 'primary', small: true, disabled: state.bootstrap?.sourceReadOnly || account.active || !account.accountRef });
     append(row, copy, action);
     panel.append(row);
   }
@@ -360,7 +363,13 @@ function form(title, description, fields, submitLabel, submit, className = '') {
 
 function renderProjects() {
   const projects = state.projects || [];
-  append(pageRoot, intro('Projekt läggs till uttryckligen. Grenar för DEV/PROD är lokala Git-ref-kontroller; de bevisar inte att en revision har driftsatts.'));
+  append(pageRoot, intro(state.bootstrap?.sourceReadOnly
+    ? 'DEV inventerar lokala Git-projekt och registrerar dem i sitt eget datalager. Grenar för DEV/PROD är okända tills de anges.'
+    : 'Projekt läggs till uttryckligen. Grenar för DEV/PROD är lokala Git-ref-kontroller; de bevisar inte att en revision har driftsatts.'));
+  if (state.bootstrap?.sourceReadOnly) pageRoot.append(button('Inventera lokala projekt igen', async () => {
+    try { const result = await post('/api/dev/discover'); state.projects = await request('/api/projects'); renderPage(); showNotice(`${result.projectsAdded} nya projekt och ${result.worktreesAdded} nya worktrees registrerade i DEV.`); }
+    catch {}
+  }));
   const split = make('div', null, 'grid two');
   const name = field('Projekt-ID', 'id', { placeholder: 'matrik', required: true });
   const label = field('Visningsnamn', 'name', { placeholder: 'Matrik', required: true });
@@ -416,11 +425,27 @@ function renderWorktrees() {
     }));
   }
   const toolbar = make('div', null, 'toolbar');
+  if (state.bootstrap?.sourceReadOnly) {
+    const select = make('select'); select.setAttribute('aria-label', 'Projekt för worktrees');
+    for (const project of projects) { const option = make('option', project.name); option.value = project.id; select.append(option); }
+    select.value = state.devProjectId || '';
+    select.addEventListener('change', async () => { state.devProjectId = select.value; await loadWorktrees(); renderPage(); });
+    toolbar.append(select);
+  }
   const checkbox = make('input'); checkbox.type = 'checkbox'; checkbox.checked = state.worktreeDisk;
   checkbox.addEventListener('change', async () => { state.worktreeDisk = checkbox.checked; await loadWorktrees(); renderPage(); });
   const label = make('label', 'Mät storlek med du (inkluderar ignorerade filer)', 'check-row'); append(label, checkbox);
   append(toolbar, label, button('Uppdatera worktrees', async () => { await loadWorktrees(); renderPage(); }, { small: true }));
   pageRoot.append(toolbar);
+  if (state.bootstrap?.sourceReadOnly && state.worktrees?.branchView) {
+    const view = state.worktrees.branchView;
+    const details = make('details', null, 'card');
+    details.append(make('summary', view.available ? `Git-brancher · ${view.branches.length}` : 'Git-brancher är okända'));
+    for (const branch of view.branches) {
+      details.append(make('div', `${branch.name} · ${branch.remote ? 'remote' : 'lokal'} · ${branch.head.slice(0, 8)}${branch.upstream ? ` · följer ${branch.upstream}` : ''}`, 'mono'));
+    }
+    pageRoot.append(details);
+  }
   const list = card();
   const values = state.worktrees?.worktrees || [];
   list.append(sectionHead('Git worktrees', `${values.length} worktrees · ${formatTime(state.worktrees?.generatedAt)}`));
@@ -562,7 +587,7 @@ function renderSettings() {
   const observers = card(); observers.append(sectionHead('Rollout-observatörer', 'En separat, lokal statusfil per Codex-hem.'));
   for (const observer of snapshot?.observer || []) {
     const item = make('div', null, 'thread-row');
-    append(item, make('div', observer.instanceId, 'title-line'), pill(observer.healthy ? 'Färsk heartbeat' : 'Okänd / inaktuell', observer.healthy ? 'good' : 'warn'));
+    append(item, make('div', observer.instanceId, 'title-line'), pill(observer.observer?.healthy ? 'Färsk heartbeat' : 'Okänd / inaktuell', observer.observer?.healthy ? 'good' : 'warn'));
     observers.append(item);
   }
   const quota = make('div', null, 'callout info');
@@ -587,16 +612,21 @@ function renderPage() {
 }
 
 async function loadWorktrees() {
-  state.worktrees = await request(`/api/worktrees${state.worktreeDisk ? '?disk=1' : ''}`);
+  const query = new URLSearchParams();
+  if (state.worktreeDisk) query.set('disk', '1');
+  if (state.bootstrap?.sourceReadOnly && state.devProjectId) query.set('project', state.devProjectId);
+  state.worktrees = await request(`/api/worktrees${query.size ? `?${query}` : ''}`);
 }
 
 async function loadPageData(page) {
   try {
     if (page === 'projects') state.projects = await request('/api/projects');
     if (page === 'worktrees') {
-      [state.projects, state.tasks, state.worktrees] = await Promise.all([
-        request('/api/projects'), request('/api/tasks'), request(`/api/worktrees${state.worktreeDisk ? '?disk=1' : ''}`),
-      ]);
+      [state.projects, state.tasks] = await Promise.all([request('/api/projects'), request('/api/tasks')]);
+      if (state.bootstrap?.sourceReadOnly && !state.devProjectId) {
+        state.devProjectId = (state.projects.find(project => project.name === 'codex-status') || state.projects[0])?.id || null;
+      }
+      await loadWorktrees();
     }
     if (page === 'tasks' || page === 'queue') {
       [state.projects, state.tasks] = await Promise.all([request('/api/projects'), request('/api/tasks')]);
@@ -627,8 +657,14 @@ async function start() {
     document.getElementById('service-dot').classList.add('online');
     document.getElementById('service-label').textContent = state.bootstrap.readOnly ? 'Skrivskyddad förhandsvisning' : 'Lokal tjänst aktiv';
     const mode = document.getElementById('mode-badge');
-    mode.textContent = state.bootstrap.readOnly ? 'Skrivskyddad' : 'Lokala åtgärder';
-    mode.classList.add(state.bootstrap.readOnly ? 'readonly' : 'local');
+    mode.textContent = state.bootstrap.sourceReadOnly ? 'DEV · verkliga källor skrivskyddade' : state.bootstrap.readOnly ? 'Skrivskyddad' : 'Lokala åtgärder';
+    mode.classList.add(state.bootstrap.sourceReadOnly || state.bootstrap.readOnly ? 'readonly' : 'local');
+    if (state.bootstrap.sourceReadOnly) {
+      document.title = 'Codex Status DEV';
+      document.querySelector('.brand strong').textContent = 'Codex Status DEV';
+      document.querySelector('.brand small').textContent = 'Separat datalager';
+      document.getElementById('service-label').textContent = 'DEV · skrivskyddade källor';
+    }
     renderNavigation();
     await refreshAll();
     await loadPageData(state.page);
@@ -637,10 +673,20 @@ async function start() {
     events.addEventListener('snapshot', event => {
       try { state.snapshot = JSON.parse(event.data); } catch { return; }
       document.getElementById('updated-at').textContent = `Uppdaterad ${formatTime(state.snapshot.generatedAt)}`;
+      if (state.bootstrap.sourceReadOnly && state.page === 'threads') {
+        void request('/api/threads').then(value => {
+          state.threads = value;
+          if (state.page === 'threads') renderThreadList();
+        }).catch(error => showNotice(error.message, true));
+      }
+      if (state.bootstrap.sourceReadOnly && state.page === 'accounts') {
+        state.accountView = state.snapshot.accountView;
+        if (!['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) renderPage();
+      }
       if (['overview', 'instances', 'settings'].includes(state.page) && !['INPUT', 'SELECT', 'TEXTAREA'].includes(document.activeElement?.tagName)) renderPage();
     });
     events.onerror = () => { document.getElementById('service-label').textContent = 'Återansluter…'; document.getElementById('service-dot').classList.remove('online'); };
-    events.onopen = () => { document.getElementById('service-label').textContent = state.bootstrap.readOnly ? 'Skrivskyddad förhandsvisning' : 'Lokal tjänst aktiv'; document.getElementById('service-dot').classList.add('online'); };
+    events.onopen = () => { document.getElementById('service-label').textContent = state.bootstrap.sourceReadOnly ? 'DEV · skrivskyddade källor' : state.bootstrap.readOnly ? 'Skrivskyddad förhandsvisning' : 'Lokal tjänst aktiv'; document.getElementById('service-dot').classList.add('online'); };
   } catch (error) {
     document.getElementById('service-label').textContent = 'Tjänsten svarar inte';
     document.getElementById('service-dot').classList.remove('online');

@@ -1,0 +1,52 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+base="${HOME}/.local/share/codex-status-dev"
+unit=codex-status-dev.service
+window_unit=codex-status-dev-window.service
+url=http://127.0.0.1:8767/
+
+start_service() {
+  if ! systemctl --user is-active --quiet "$unit"; then
+    # The host filesystem is read-only except for this DEV state directory.
+    source "$base/environment.sh"
+    systemd-run --user --quiet --collect --unit="$unit" --property=Type=exec \
+      --setenv="HOME=$HOME" --setenv="XDG_CONFIG_HOME=$dev_config_home" \
+      --setenv="XDG_CACHE_HOME=$dev_cache_home" --setenv="XDG_DATA_HOME=$dev_data_home" \
+      --setenv="CODEX_HOME=$dev_codex_home" --setenv="dev_node=$dev_node" \
+      /bin/bash "$base/current/bin/codex-center-dev-run"
+  fi
+  for ((attempt=0; attempt<120; attempt++)); do
+    if [[ $(curl --silent --fail --max-time 1 "${url}api/bootstrap" 2>/dev/null || true) == *'"sourceReadOnly":true'* ]] && systemctl --user is-active --quiet "$unit"; then return; fi
+    if ! systemctl --user is-active --quiet "$unit"; then break; fi
+    sleep 1
+  done
+  printf 'DEV-tjänsten kunde inte starta. Se journalctl --user -u %s\n' "$unit" >&2
+  return 1
+}
+
+case "${1:-open}" in
+  start) start_service ;;
+  open)
+    start_service
+    browser=''
+    for candidate in google-chrome chromium chromium-browser microsoft-edge; do
+      if command -v "$candidate" >/dev/null 2>&1; then browser=$(command -v "$candidate"); break; fi
+    done
+    if [[ -n $browser ]]; then
+      if systemctl --user is-active --quiet "$window_unit"; then
+        "$browser" --user-data-dir="$base/browser" --app="$url" >/dev/null 2>&1 &
+      else
+        systemd-run --user --quiet --collect --unit="$window_unit" --property=Type=exec \
+          "$browser" --user-data-dir="$base/browser" --no-first-run --app="$url"
+      fi
+    else
+      xdg-open "$url" >/dev/null 2>&1 &
+    fi
+    ;;
+  stop)
+    systemctl --user stop "$window_unit" "$unit" 2>/dev/null || true
+    ;;
+  status) systemctl --user status --no-pager "$unit" ;;
+  *) printf 'Usage: %s {open|start|stop|status}\n' "$0" >&2; exit 64 ;;
+esac
