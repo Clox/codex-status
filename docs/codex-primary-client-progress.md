@@ -316,3 +316,24 @@ nedan är historiska checkpoints.
 - Fortsätt avgränsad pilot tills verklig köleverans, återanslutning och
   kontoflöden har verifierats i normal användning. Desktop och det äldre
   kontosystemet behålls som reserv.
+
+## DEV aktiverad och verifierad 2026-12-16
+
+`release.OVnMGtvU` byggdes från `c992e2c09318fa3b0aa4696f266a95d5ce043b32`.
+Rollback pekar på `release.OOzyB9Sd`. Underhållslåset godkände
+aktiveringen och DEV-webb, klienttjänst och mobilgateway är aktiva.
+Ordinarie installation, konton och andra arbetskopior lämnades orörda.
+
+Hela regressionssviten gav 520 godkända, 1 överhoppat Windows-prov och
+0 fel av 521. Syntetiska GUI-prov omfattade desktop och mobil, kö,
+frågor, godkännanden, styrning, avbrott och granskning. Kontrollerad
+processkrasch och osäker leverans provades i isolerade miljöer.
+Autentiserade GUI-prober besvarar inga verkliga frågor eller
+godkännanden automatiskt. Ingen ny verklig modellkörning startades i
+denna omgång.
+
+Chrome via privat Tailscale verifierade parkoppling, beständig cookie,
+bakåt/framåt, PWA-manifest och återkallning. Provets egen enhet
+återkallades. Läsproven mot aktiv klienttjänst för översikt, inkorg och
+releaslista passerade. Fysisk mobil testades av användaren vid tidigare
+checkpoint. Fortsatt rekommendation är avgränsad pilot enligt hindren ovan.
