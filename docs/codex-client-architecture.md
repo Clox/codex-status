@@ -142,6 +142,9 @@ Ingen verklig tråd har flyttats eller migrerats.
 - `python3 dev/probe-client-transport.py` kör installerad App Server mot
   en lokal syntetisk modell i isolerade profiler. Två strömningsdelar,
   verktyg, historiksidor, fork och resume efter omstart observerades. Hela klientflödet kördes också med två samtidiga syntetiska profiler och fortsatt arbete efter omstart.
+- `python3 dev/probe-client-approval.py` verifierade en verklig
+  protokollbegäran om godkännande, ett uttryckligt nekande och avbrott
+  mot den lokala syntetiska modellen.
 - Två tomma profiler startades samtidigt med den installerade binären.
   Inga modellkvoter användes för dessa kontroller.
 - Den befintliga `dev/probe-codex-app-server.py` verifierade även att

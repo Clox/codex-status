@@ -163,3 +163,19 @@ test('user messages do not imply tool activity', async t => {
   s.emit('notification', { method: 'item/started', params: { threadId: 'thread', item: { id: 'cmd', type: 'commandExecution' } } });
   assert.equal(m.status.get('thread'), 'tool');
 });
+
+test('reconnection snapshots preserve streamed text and reject stale cursors', async t => {
+  const { manager: m, servers } = fixture(t);
+  const a = await m.dispatch({ action: 'register', name: 'A' });
+  await m.server(a.id);
+  const s = servers[0], epoch = m.epoch;
+  s.emit('notification', { method: 'item/started', params: { threadId: 'thread', item: { id: 'item', type: 'agentMessage', text: '' } } });
+  s.emit('notification', { method: 'item/agentMessage/delta', params: { threadId: 'thread', itemId: 'item', delta: 'Hej ' } });
+  const first = await m.dispatch({ action: 'overview' });
+  assert.equal(first.live.thread[0].text, 'Hej ');
+  s.emit('notification', { method: 'item/agentMessage/delta', params: { threadId: 'thread', itemId: 'item', delta: 'världen' } });
+  const events = await m.dispatch({ action: 'events', epoch, after: first.sequence });
+  assert.equal(events.events.length, 1);
+  assert.equal((await m.dispatch({ action: 'overview' })).live.thread[0].text, 'Hej världen');
+  assert.equal((await m.dispatch({ action: 'events', epoch: 'old', after: 0 })).reset, true);
+});
