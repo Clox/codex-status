@@ -267,3 +267,15 @@ modell och i GUI med syntetiska händelser. Regressionen gav 510 godkända,
 Mobilens offlinesida försöker nu återansluta regelbundet även om webbläsaren
 missar nätverkshändelsen. Service worker använder en ny cacheversion.
 Desktop- och mobilproven passerade vid omkörning.
+
+## Senast aktiverad release
+
+`release.OOzyB9Sd` är aktiverad från
+`a14f2e5e49745c23021591402b7a8e7aa7373712`. Rollback pekar på
+`release.EPqdM7xu`. Underhållslåset godkände aktiveringen. Webb,
+klienttjänst och mobilgateway är aktiva. Chrome genom privat Tailscale
+verifierade parkoppling, beständig cookie, historik, PWA och återkallning.
+Den senaste ändringen av offlineåteranslutning provades i mobilstorlek.
+Fysisk mobil har tidigare verifierats av användaren.
+
+Den här rapportuppdateringen är dokumentation efter aktiveringen.
