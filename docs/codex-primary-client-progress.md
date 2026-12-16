@@ -183,3 +183,9 @@ protokoll och ligger i arbetsgrenen tills en ny DEV-release aktiveras.
 Regression efter tillägget gav 506 godkända, 1 överhoppat Windows-prov och
 0 fel av 507. Delade utkast verifierades även över den lokala HTTPS-gatewayen
 i Chrome med mobilmått.
+
+Efter aktivering verifierades den riktiga Tailscale-adressen med en separat
+Chrome-profil i mobilstorlek. Parkoppling, omladdning, bakåt/framåt, manifest
+och återkallning fungerade. Endast provets egen enhet skapades och återkallades.
+Provet kan köras med `node dev/probe-live-mobile-gui.js HTTPS-ORIGIN`.
+Hela regressionssviten gav 507 godkända, 1 överhoppat Windows-prov och 0 fel.
