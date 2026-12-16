@@ -18,3 +18,18 @@ self.addEventListener('fetch', event => {
     event.respondWith(fetch(request).catch(() => caches.match(request)));
   }
 });
+// Notification data only contains an application route. Never navigate off origin.
+self.addEventListener('notificationclick', event => {
+  event.notification.close();
+  const route = event.notification.data?.route;
+  if (typeof route !== 'string' || !/^#(?:client|tasks|worktrees)(?:\?|$)/.test(route)) return;
+  const url = new URL('/' + route, self.location.origin).href;
+  event.waitUntil(self.clients.matchAll({type:'window',includeUncontrolled:true}).then(async clients => {
+    const client = clients.find(c => new URL(c.url).origin === self.location.origin);
+    if (client) {
+      const navigated = await client.navigate(url);
+      if (navigated) return navigated.focus();
+    }
+    return self.clients.openWindow(url);
+  }));
+});
