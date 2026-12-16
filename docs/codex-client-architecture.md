@@ -183,3 +183,11 @@ Välj Codex Status och skapa en separat skrivande worktree i klienten. Välj kon
 ## DEV och återställning
 
 Bygg från den dedikerade arbetskopian med dev/install-codex-status-dev först när inga DEV-körningar pågår. Installationen ändrar current och sparar previous. Starta ~/.local/share/codex-status-dev/bin/codex-status-dev open. Återställ med samma kommando och argumentet rollback enligt DEV:s stopprutin. Installera eller starta inte om tjänsten från en körning som använder den. Ordinarie installation och gamla kontosystem lämnas kvar.
+
+## Delade textutkast
+
+Klienten kan uttryckligen spara och hämta text i tjänstens privata tillstånd
+per konto och tråd. Skrivning kräver aktuell revision och avvisas vid konflikt.
+Bilagor och scrollposition lagras lokalt i webbläsaren. Textutkast skickas
+aldrig till modellen genom lagringsanropet. Mobilgatewayen använder samma
+anrop och lagring som desktop.

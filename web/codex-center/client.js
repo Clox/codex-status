@@ -154,7 +154,25 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     });
   }
   input.oninput = saveDraft;
-  composer.append(input, previews, controls); main.append(toolbar, history, waits, composer);
+  const sharedDraft = el('details', null, 'client-shared-draft');
+  sharedDraft.append(el('summary', 'Delat textutkast'),
+    el('small', 'Spara eller hämta text mellan enheter. Bilagor stannar på den här enheten.'));
+  sharedDraft.append(button('Spara text', () => call(async () => {
+    const fields = selectedFields(), value = input.value;
+    if (!fields.threadId) return;
+    const draft = await rpc('draft/read', fields);
+    if (draft.text && draft.text !== value && !confirm('Ersätt det sparade textutkastet?')) return;
+    await rpc('draft/write', { ...fields, revision: draft.revision, text: value });
+    notice('Textutkastet är sparat för båda enheterna.');
+  })), button('Hämta text', () => call(async () => {
+    const fields = selectedFields();
+    if (!fields.threadId) return;
+    const draft = await rpc('draft/read', fields);
+    if (draftKey(selected) !== draftKey(fields)) return;
+    if (input.value && input.value !== draft.text && !confirm('Ersätt texten i meddelandefältet?')) return;
+    input.value = draft.text; saveDraft();
+  })));
+  composer.append(input, previews, controls, sharedDraft); main.append(toolbar, history, waits, composer);
   if (navigationHost) { navigationHost.append(side); shell.classList.add('client-integrated'); } else shell.append(side);
   shell.append(main); host.append(shell);
   const messages = {
@@ -166,7 +184,8 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     WORKTREE_RESERVED:'Arbetskopian används redan av ett annat arbete.',
     WORKTREE_PROTECTED:'Den här arbetskopian är skyddad. Skapa en ny.',
     REQUEST_ALREADY_SENT:'Begäran kan redan ha skickats. Kontrollera konversationslistan.',
-    CLIENT_SERVICE_UNAVAILABLE:'Codex-tjänsten är inte tillgänglig just nu.'
+    CLIENT_SERVICE_UNAVAILABLE:'Codex-tjänsten är inte tillgänglig just nu.',
+    DRAFT_CONFLICT:'Utkastet ändrades på en annan enhet. Hämta det innan du sparar igen.'
   };
   function friendly(error) { return messages[error?.message] || 'Åtgärden kunde inte slutföras. Kontrollera status och försök igen.'; }
   function call(fn) { return Promise.resolve().then(fn).catch(e => notice(friendly(e), true)); }

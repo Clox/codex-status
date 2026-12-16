@@ -141,8 +141,14 @@ async function main() {
   await evaluate("document.querySelector('.client-composer textarea').value='Beständigt utkast'; document.querySelector('.client-composer textarea').dispatchEvent(new Event('input'))");
   await cdp('Page.reload');
   await wait("document.querySelector('.client-composer textarea')?.value==='Beständigt utkast'");
+  await evaluate("[...document.querySelectorAll('.client-shared-draft button')].find(b=>b.textContent==='Spara text').click()");
+  const fields={accountId:account.id,threadId:thread};
+  for(let i=0;i<50&&(await manager.dispatch({action:'draft/read',...fields})).text!=='Beständigt utkast';i++) await sleep(100);
+  assert.equal((await manager.dispatch({action:'draft/read',...fields})).text,'Beständigt utkast');
+  await evaluate("document.querySelector('.client-composer textarea').value=''; document.querySelector('.client-composer textarea').dispatchEvent(new Event('input')); [...document.querySelectorAll('.client-shared-draft button')].find(b=>b.textContent==='Hämta text').click()");
+  await wait("document.querySelector('.client-composer textarea')?.value==='Beständigt utkast'");
   assert.deepEqual(errors,[]);
-  console.log(JSON.stringify({gui:true,mobile:!!process.env.MOBILE,gateway:!!process.env.MOBILE_GATEWAY,synthetic:true,questionAnswer:true,declinedApproval:true,steering:true,interruption:true,draftAfterReload:true}));
+  console.log(JSON.stringify({gui:true,mobile:!!process.env.MOBILE,gateway:!!process.env.MOBILE_GATEWAY,synthetic:true,questionAnswer:true,declinedApproval:true,steering:true,interruption:true,draftAfterReload:true,sharedDraft:true}));
 }
 main().catch(e=>{console.error(e.stack);process.exitCode=1;}).finally(async()=>{
   ws?.close(); chrome?.kill('SIGTERM'); manager.close();

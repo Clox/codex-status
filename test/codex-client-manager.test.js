@@ -287,3 +287,21 @@ test('unsupported network or terminal approvals cannot be accepted', async t => 
   await m.dispatch({action:'respond',key,decision:'decline'});
   assert.equal(s.response.result.decision,'decline');
 });
+
+test('shared text drafts are durable, account-bound and reject stale writes', async t => {
+  const { manager: m, root, storePath } = fixture(t);
+  const a = await m.dispatch({ action: 'register', name: 'A' });
+  const b = await m.dispatch({ action: 'register', name: 'B' });
+  const thread = await m.dispatch({ action: 'start', accountId: a.id, projectId: 'test', requestId: 'start' });
+  const fields = { accountId: a.id, threadId: thread.thread.id };
+  const initial = await m.dispatch({ action: 'draft/read', ...fields });
+  assert.deepEqual(initial, { revision: null, text: '' });
+  const saved = await m.dispatch({ action: 'draft/write', ...fields, revision: null, text: 'Hej' });
+  await assert.rejects(m.dispatch({ action: 'draft/write', ...fields, revision: null, text: 'Äldre' }), /DRAFT_CONFLICT/);
+  await assert.rejects(m.dispatch({ action: 'draft/read', ...fields, accountId: b.id }), /THREAD_NOT_OWNED/);
+  await assert.rejects(m.dispatch({ action: 'draft/write', ...fields, revision: saved.revision, text: 'x'.repeat(100001) }), /INVALID_DRAFT/);
+  const reopened = new ClientManager({ root: path.join(root, 'client'), storePath });
+  assert.deepEqual(await reopened.dispatch({ action: 'draft/read', ...fields }), saved);
+  await reopened.dispatch({ action: 'draft/write', ...fields, revision: saved.revision, text: '' });
+  assert.equal((await reopened.dispatch({ action: 'draft/read', ...fields })).text, '');
+});

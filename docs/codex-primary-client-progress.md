@@ -11,21 +11,21 @@ Reservationen behålls för granskning. Git-loggen visar exakta checkpoints.
 | Etapp | Läget | Verifiering och återstående arbete |
 |---|---|---|
 | 1 Övergång | Klar | Återanvändbar instruktion i [desktop-retirement-prompt.md](desktop-retirement-prompt.md). Ingen migrering. |
-| 2 Samtal | Delvis | Start, läsning, strömning, resume, fork, namn, arkiv, modell och nivå finns. Kö och redigering av skickade meddelanden saknar verifierad säker semantik. |
+| 2 Samtal | Delvis | Start, läsning, strömning, resume, fork, namn, arkiv, modell och nivå finns. Delade textutkast kan sparas och hämtas uttryckligen. Kö och redigering av skickade meddelanden saknar verifierad säker semantik. |
 | 3 Frågor | Delvis | Fritext, alternativ, egna svar och godkänn/nekande finns. GUI testat med syntetiska händelser. Planläge och fler godkännandetyper kräver versionsbundet stöd. |
 | 4 Inkorg | Delvis | Klientens väntande frågor, resultat och fel visas. Uppgiftsgranskning och äldre externa trådar finns i kontrollcentret. Gemensam kvittering mellan alla källor återstår. |
 | 5 Gränssnitt | Delvis | Konversationsnavigering i huvudpanelen, projektgrupper, sökning, fästen och mobilmeny. Fullständiga projektfästen och integrerad arbetskö återstår. |
 | 6 Aktivitet | Delvis | Markdown, kod, bilder, textfiler, kommandoutdata, diff och plan från protokollhändelser. Binärfiler utöver bilder och säkra lokala filöppningar återstår. |
 | 7 Konton | Delvis | Separata profiler, inloggning, utloggning, namn, kvot, modeller och val. Tidigare fyra autentiserade profiler verifierade. Ny interaktiv inloggning ej testad denna omgång. |
 | 8 Kontobunden historik | Klar enligt vald begränsning | Trådar stannar i samma profil. Experimentella sessioner används inte. Säker överföring mellan konton ej verifierad. |
-| 9 Äldre system | Delvis | Befintlig matris och arkitektur beskriver ersättningar. Full inventering av lokala timers och terminalberoenden inför avveckling återstår. Äldre system bevaras. |
+| 9 Äldre system | Delvis | Befintlig matris och arkitektur beskriver ersättningar. Lokala timers och tjänster inventerade. Beroenden för kvarvarande Desktop-trådar behöver granskas före avveckling. Äldre system bevaras. |
 | 10 Samordning | Delvis | Skrivande tråd kräver verifierad reservation. Ny worktree utgår från konfigurerad utvecklingsgren eller uttryckligt vald bas. Reservationen är samordning och ingen teknisk skrivspärr för externa processer. |
 | 11 Återhämtning | Delvis | GUI återansluter, okända tillstånd spärrar omsändning. Tjänstekrasch förlorar väntande frågor och kräver granskning. Utkast sparas lokalt per webbläsare. |
-| 12 Praktiska tester | Delvis | Installerad App Server testad mot lokal syntetisk modell. Chrome testad med syntetiska frågor, nekande, styrning, avbrott och omladdning. Verkligt autentiserat utvecklingsprov återstår. |
-| 13 Självutveckling | Delvis | Uppgift och reservation registrerade. Separat staging och underhållslås för aktivering och rollback. Äldre aktiv DEV saknar låset och måste stoppas efter manuell kontroll innan första aktivering. |
+| 12 Praktiska tester | Delvis | Installerad App Server testad mot lokal syntetisk modell. Chrome testad med syntetiska frågor, nekande, styrning, avbrott och omladdning. Autentiserat GUI-prov slutfört med kodändring och godkänt isolerat test. Fysisk mobil återstår. |
+| 13 Självutveckling | Delvis | Uppgift och reservation registrerade. Separat staging och underhållslås för aktivering och rollback. Underhållslåset aktiverat och använt för DEV-uppdatering. Självuppdatering under egen aktiv körning spärras. |
 | 14 Prioritering | Klar | Desktop-migrering, Quire och schemalagd utveckling ingår inte. |
 | 15 Säkerhet | Delvis | Regression, protokoll, samtidighet, säkerhets- och GUI-tester finns. Ingen automatisk merge eller produktionsdriftsättning. |
-| 16 Leverans | Delvis | DEV kan förberedas separat. Aktivering och verklig pilot återstår enligt säkerhetsgränserna. |
+| 16 Leverans | Delvis | DEV aktiverad med rollback bevarad. Avgränsad autentiserad pilot godkänd. Huvudklient kräver användarens beslut och fortsatt pilotuppföljning. |
 
 ## Mobil och Tailscale
 
@@ -142,3 +142,33 @@ Tailscale Serve är konfigurerad privat på port 8447 för DEV-gatewayen.
 HTTPS, parkoppling, delad översikt och avvisning av obehöriga anrop och
 främmande ursprung verifierades lokalt. En fysisk mobil har ännu inte provats.
 Användaren kan hämta parkopplingsnyckeln lokalt med `codex-status-dev mobile-code`.
+
+## Godkänd aktivering och autentiserat prov 2026-12-16
+
+Releasen `release.CsGvMJtD` (commit `cc16ae6`) aktiverades med
+underhållslås. Föregående `release.gWZNSAmJ` finns kvar för rollback.
+DEV-klienten och mobilgatewayen startades om. Ordinarie installation och
+andra utvecklingsarbeten lämnades orörda.
+
+Ett autentiserat GUI-prov på kontot Oscar slutfördes i tråd
+`01a28048-2b74-7512-b7dc-db928690e546` och arbetskopia
+`wt-034e8fc879f07fbe2c03`. Diffen ändrade enbart subtraktion till
+addition i sum.js. Ett separat skrivskyddat test i en isolerad namnrymd
+godkändes. Arbetskopian och diffen bevaras för granskning. Provet omfattade
+en modellkörning. Frågor och godkännanden verifierades i syntetiska GUI-prov,
+och tidigare autentiserade kontoprov verifierade samtidiga profiler.
+
+Tailscale Serve på 8447 svarade över HTTPS och var markerad `tailnet only`.
+Fysisk mobil och dess nätverksregler behöver fortfarande provas av användaren.
+
+## Delade textutkast
+
+Nästa checkpoint lägger till uttrycklig lagring och hämtning av textutkast
+per konto och tråd. Samtidiga ändringar skyddas med revisionskontroll.
+Bilagor och scrollposition förblir lokala. Delade utkast rensas genom att
+spara tom text. Funktionen är testad i desktop och mobil Chrome med syntetiskt
+protokoll och ligger i arbetsgrenen tills en ny DEV-release aktiveras.
+
+Regression efter tillägget gav 506 godkända, 1 överhoppat Windows-prov och
+0 fel av 507. Delade utkast verifierades även över den lokala HTTPS-gatewayen
+i Chrome med mobilmått.
