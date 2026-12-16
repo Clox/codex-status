@@ -46,7 +46,12 @@ PYTHON
     ;;
   start)
     [[ -x $binary ]] || { echo 'Desktop executable missing' >&2; exit 1; }
-    for profile in a b; do
+    profiles=(a b)
+    if [[ $# -gt 1 ]]; then
+      [[ $2 == a || $2 == b ]] || exit 64
+      profiles=("$2")
+    fi
+    for profile in "${profiles[@]}"; do
       root="$base/$profile"
       [[ -d $root/electron ]] || { echo 'Run prepare first' >&2; exit 1; }
       unit="codex-status-pilot-${profile}.service"

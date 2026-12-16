@@ -58,3 +58,7 @@ Systemd-status visas under Inställningar → Diagnostik. De befintliga tjänste
 Översikten prioriterar observerat arbete, uppmärksamhet, nya resultat, granskning och konflikter. Lokal kvittering påverkar inte Desktop. Saknade signaler ger okänd status. Säker direktöppning av trådar väntar på autentiserad verifiering.
 
 Kontovisningen, kvotvisningen, rekommendationerna, statuskopieringen och lokal kvittering kan användas dagligen i GUI:t. AUTO, avbrottsfortsättning, autentiseringsreparation och kvotaktivering kräver fortfarande terminalen för verkliga åtgärder. Instanshantering och inställningar har begränsad grafisk täckning. Den manuella kontoförmedlaren är frivillig och syntetiskt testad. Terminalen är fortsatt reservlösning.
+
+### Autentiserad pilot
+
+Fokusering och specifik navigering har verifierats i två isolerade, inloggade pilotprofiler. Verifieringen använder ett känt testmeddelande och en enda tråd per profil. Generell GUI-routning är fortsatt avstängd. Lifecycle-hooks gav inga observerade signaler i dessa körningar.

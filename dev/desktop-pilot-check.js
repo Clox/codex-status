@@ -15,13 +15,34 @@ if (!['inspect', 'focus', 'verify', 'open'].includes(command) || !['a', 'b'].inc
 const base = path.join(os.homedir(), '.local/share/codex-status-dev/desktop-pilot', profile);
 const record = { instanceId: profile, codexHome: path.join(base, 'codex'), desktopProfile: path.join(base, 'electron') };
 const roots = () => ownedRoots(record, processEntries());
-const initial = roots();
+let initial = roots();
 const threads = readThreadDatabase(record.codexHome).rows || [];
 if (command === 'inspect') {
   console.log(JSON.stringify({ profile, verifiedRoots: initial.length, threadIds: threads.map(t => t.id) }));
   process.exit(0);
 }
 function fail(reason) { console.error(reason); process.exit(1); }
+if (command !== 'focus' && (!/^[A-Za-z0-9._:-]{1,200}$/.test(threadId || '') || !threads.some(t => t.id === threadId))) {
+  fail('THREAD_NOT_IN_PILOT_PROFILE');
+}
+if (command === 'open' && initial.length === 0) {
+  const started = spawnSync(path.join(__dirname, 'desktop-pilot'), ['start', profile], { timeout: 15000, stdio: 'ignore' });
+  if (started.status !== 0) fail('PROFILE_START_FAILED');
+  const deadline = Date.now() + 25000;
+  while (Date.now() < deadline) {
+    initial = roots();
+    if (initial.length > 1) fail('PROFILE_ROOT_AMBIGUOUS_OR_STOPPED');
+    if (initial.length === 1) {
+      const windows = spawnSync('wmctrl', ['-lp'], { encoding: 'utf8', timeout: 5000 });
+      const matches = String(windows.stdout).split('\n').filter(line => {
+        const match = line.match(/^0x[0-9a-fA-F]+\s+\d+\s+(\d+)(?:\s|$)/);
+        return match && Number(match[1]) === initial[0].pid;
+      });
+      if (matches.length === 1) break;
+    }
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 500);
+  }
+}
 if (initial.length !== 1) fail('PROFILE_ROOT_AMBIGUOUS_OR_STOPPED');
 const root = initial[0];
 function unchanged() {
@@ -38,12 +59,9 @@ function windowId() {
 }
 function verify() {
   if (!unchanged()) fail('PROFILE_CHANGED');
-  const result = spawnSync('/usr/bin/python3', [path.join(__dirname, 'desktop-pilot-verify.py'), String(root.pid), threadId],
+  const result = spawnSync('/usr/bin/python3', [path.join(__dirname, 'desktop-pilot-verify.py'), String(root.pid), threadId, profile],
     { encoding: 'utf8', timeout: 10000 });
   return result.status === 0 && result.stdout.trim() === 'VERIFIED' && unchanged();
-}
-if (command !== 'focus' && (!/^[A-Za-z0-9._:-]{1,200}$/.test(threadId || '') || !threads.some(t => t.id === threadId))) {
-  fail('THREAD_NOT_IN_PILOT_PROFILE');
 }
 if (command === 'verify') { if (!verify()) fail('THREAD_NOT_VERIFIED'); console.log('VERIFIED'); process.exit(0); }
 const window = windowId();

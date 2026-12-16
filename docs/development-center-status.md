@@ -1,5 +1,17 @@
 # Codex Status – beständig utvecklingsrapport
 
+## Autentiserad Desktop-pilot · 2026-12-16
+
+Användaren loggade in i båda separata pilotprofilerna och godkände en kort Codex-körning per profil. Båda fick varsin lokal Codex-tråd. Rollout-händelserna visar start och avslut. Två korta meddelanden skickades först av misstag i ChatGPT-läge innan lägesväljaren identifierades. Därefter verifierades Codex-läget före de avsedda körningarna.
+
+Fokusering och öppning med profilens egen miljö fungerade i båda fallen. Testet gick först till en tom vy och öppnade sedan den specifika tråden igen. Verifieraren kontrollerar processidentitet, exakt tråd-ID i pilotens skrivskyddat lästa databas och det kända testmeddelandet i den synliga vyn. En tråd från profil B avvisades i profil A. Profil B stoppades och startades därefter av öppningskommandot, som verifierade rätt tråd efter återstarten. Detta är ett avgränsat bevis för en känd testtråd per profil. Allmän direktöppning i GUI:t förblir avstängd tills en generell verifierare för aktuell Desktop är klar.
+
+Inga lifecycle-signaler registrerades i DEV under körningarna. En separat App Server-kontroll av kopierad hook-konfiguration listade alla tolv hooks per profil som ej betrodda. Den kontrollen fastställer inte Desktop-sessionens egen trust-status. Hookarna är ännu overifierade i autentiserad Desktop. Granska piloternas `hooks.json` och använd ordinarie förtroendeflöde om Desktop erbjuder det. Ytterligare testkörningar kräver godkännande för kvotförbrukning.
+
+Regressionen passerade med 491 godkända och 1 överhoppat test vid begränsad parallellism. En tidigare parallell körning hade ett tidskänsligt PTY-testfel som passerade både separat och vid omkörningen.
+
+Ordinarie profiler och konton ändrades inte av pilotverktygen. Ingen automatisk kontoväxling aktiverades.
+
 ## Praktisk integration och operativ användning · 2026-12-16
 
 Arbetsgren `codex/status-operational` utgår från `3c4ab1a`. Arbetskopian finns under

@@ -46,3 +46,11 @@ systemd-run --user --quiet --wait --pipe --collect --working-directory="$PWD" "$
 För `open` och `verify` anges även testtrådens ID. Navigering kräver entydig processrot och verifieras med befintlig AT-SPI-hjälpare. Verktyget avbryter vid tvetydighet. Autentiserad navigering och hookar i Desktop återstår att verifiera. Ett syntetiskt anrop genom den installerade hook-vägen fungerade. Hjälparen läser vid verifiering skrivbordets texturklipp och avbryter om andra format upptäcks. Kör när urklippet får användas för testet.
 
 Ingen profil utanför pilotkatalogerna kan väljas av hjälparen. Ingen global hook installeras. Verklig kontoväxling kräver ett separat godkännande före test.
+
+### Resultat från autentiserad pilot
+
+Båda testprofilerna hade en avslutad Codex-körning. Navigering från tom vy tillbaka till den egna tråden verifierades, och korsvis öppning avvisades. Öppningskommandot startade även en stoppad pilotprofil och verifierade tråden efteråt. Den nya verifieraren stöder den aktuella vyn genom ett känt testmeddelande och kräver exakt en tråd i pilotprofilen. Den får inte användas som generell trådverifierare.
+
+Inga hook-signaler observerades under de autentiserade körningarna. En isolerad App Server som läste kopior av hook-konfigurationerna listade dem som ej betrodda. Det återstår att granska förtroendet i Desktop och godkänna nya testkörningar innan hookarna kan verifieras där.
+
+Den avgränsade verifieraren kräver testmeddelandet `Svara endast med OK. Detta ar ett isolerat integrationstest.` och exakt en lokal Codex-tråd i pilotprofilen. Ett annat meddelande eller flera trådar kräver en annan verifierare.
