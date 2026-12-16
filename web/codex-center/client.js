@@ -350,6 +350,8 @@ export function mountClient(host, { request, data, notice }) {
     for (const item of snapshot.live?.[t.threadId] || []) putItem(item);
     threadFloor = snapshot.sequence; opening = false;
     await rpc('mark-read', { accountId: t.accountId, threadId: t.threadId });
+    const recorded = overview?.threads.find(x => x.threadId === t.threadId);
+    if (recorded) recorded.readAt = Date.now();
     active = Boolean(overview?.turns?.[t.threadId]);
     toolbar.replaceChildren(el('strong', r.thread?.name || t.title || 'Konversation'),
       button('Fäst / lossa', () => {

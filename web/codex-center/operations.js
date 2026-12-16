@@ -262,7 +262,7 @@ function setup() {
   document.title='Codex Status DEV · '+name;
   document.querySelector('.brand strong').textContent='Codex Status DEV';
   document.querySelector('.brand small').textContent='Separat datalager';
-  $('mode-badge').textContent='DEV · skrivskyddade källor'; $('mode-badge').className='badge readonly';
+  $('mode-badge').textContent=state.page==='client'?'DEV · Codex-klient':'DEV · skrivskyddade källor'; $('mode-badge').className='badge readonly';
   $('service-label').textContent='DEV · skrivskyddade källor'; $('service-dot').classList.add('online');
   const root=$('page');root.replaceChildren();
   if(!state.ops) {root.append(empty('Läser lokala data…'));return;}

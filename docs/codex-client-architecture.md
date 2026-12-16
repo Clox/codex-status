@@ -4,11 +4,12 @@
 
 DEV har en ny sida, **Codex**, i samma navigering som kontrollcentret.
 Starta med `~/.local/share/codex-status-dev/bin/codex-status-dev open`.
-Välj Codex, öppna Konton, registrera ett testkonto och välj Logga in.
-Codex visar en engångskod och en officiell inloggningsadress.
-Välj Ny tråd, projekt och konto. Modeller och resonemangsnivåer hämtas från
-App Server för valt konto. Skapa worktree om arbetet ska skriva filer.
-Skicka meddelandet i konversationsvyn. Avbryt och Ge instruktion använder
+Välj Codex och öppna Hantera konton. Lägg till ett namn och välj Logga in.
+Kopiera engångskoden och öppna standardwebbläsaren.
+Välj Ny konversation, projekt och skriv ditt meddelande.
+Fler inställningar innehåller konto, modell, resonemang och filändringar.
+När filändringar tillåts skapas en separat arbetskopia om ingen väljs.
+Starta och skicka för att inleda arbetet. Avbryt och Ge instruktion använder
 App Servers turn/interrupt respektive turn/steer.
 
 Ett stängt fönster stoppar inte tjänsten. Öppna DEV igen för att ansluta.
@@ -135,7 +136,7 @@ Ingen verklig tråd har flyttats eller migrerats.
 
 ## Verifiering
 
-- Node-regression: 492 godkända, 1 överhoppat, 0 fel.
+- Node-regression: 495 godkända, 1 överhoppat, 0 fel.
 - `node --test test/codex-client-manager.test.js` testar kontoåtskillnad,
   ägarskap, dubbla begäranden, godkännanden och reservationer.
 - `python3 dev/probe-client-transport.py` kör installerad App Server mot
@@ -145,13 +146,18 @@ Ingen verklig tråd har flyttats eller migrerats.
   Inga modellkvoter användes för dessa kontroller.
 - Den befintliga `dev/probe-codex-app-server.py` verifierade även att
   läsning och resume inte ändrade lokala läskvitton i testet.
-- DEV startades och webbvyn kontrollerades i en separat headless Chrome.
+- Ett autentiserat konto verifierades med ett skrivskyddat modelltest.
+  Första försöket avbröts för tidigt av felaktig aktivitetsklassning.
+  Efter uttryckligt godkänt omtest kom svaret OK. Inga verktyg kördes.
+- DEV startades och webbvyn kontrollerades i separat headless Chrome.
+  Dialogens textfält behöll fokus och innehåll under statusuppdatering.
+  Historiken för testtråden öppnades utan JavaScript-fel.
   [Skärmbild](codex-client-dev.png) visar den nya vyn.
 
 ## Återstående arbete
 
-Verifiera interaktiv ChatGPT-inloggning och ett avgränsat modelltest per
-behörigt konto efter användarens godkännande. Testa verkliga godkännanden,
+Verifiera ett andra separat autentiserat konto och dess avgränsade
+modelltest när användaren har loggat in. Testa verkliga godkännanden,
 avbrott, styrning, GUI-stängning under en körning och samtidiga konton.
 Förbättra återställning av väntande frågor efter omstart, diff- och
 testresultatvyer, stöd för fler bilagor samt teknisk verifiering av
