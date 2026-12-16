@@ -169,3 +169,17 @@ testresultatvyer, stöd för fler bilagor samt teknisk verifiering av
 kontobunden historik. Automatisk kontoväxling, migrering och självständig
 schemaläggning är avstängda. Ingen merge eller produktionsdriftsättning
 har aktiverats.
+
+## Pilotförberedelse 2026-12-16
+
+Klienten visar en inkorg för väntande frågor, godkännanden, nya resultat och kända fel eller okända tillstånd. Utkast hålls per konto och tråd i GUI-sessionen. Bilder kan klistras in eller släppas och tas bort före sändning. Frågor med alternativ stöds och servern validerar svar. Begäranden får slumpmässiga lokala identifierare så att återanvända RPC-id efter omstart inte återaktiverar gamla svar.
+
+Installerad CLI 0.177.4 har versionsbundna scheman. accountSession/list och switch är experimentella och används inte. Konton förblir isolerade och trådar kontobundna. Säker överföring mellan konton och köning eller redigering av skickade meddelanden är inte verifierade. Inga automatiska omsändningar görs.
+
+## Första praktiska pilot
+
+Välj Codex Status och skapa en separat skrivande worktree i klienten. Välj konto, modell och nivå och ge en liten uppgift med testkrav. Växla tråd och stäng sedan GUI:t medan arbetet pågår. Öppna igen och kontrollera historik, reservation och eventuell fråga. Granska diff och testresultat före commit. Avbryt en separat körning och kontrollera status innan återupptagning. Använd inga produktionsåtgärder.
+
+## DEV och återställning
+
+Bygg från den dedikerade arbetskopian med dev/install-codex-status-dev först när inga DEV-körningar pågår. Installationen ändrar current och sparar previous. Starta ~/.local/share/codex-status-dev/bin/codex-status-dev open. Återställ med samma kommando och argumentet rollback enligt DEV:s stopprutin. Installera eller starta inte om tjänsten från en körning som använder den. Ordinarie installation och gamla kontosystem lämnas kvar.

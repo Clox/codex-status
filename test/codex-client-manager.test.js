@@ -179,3 +179,19 @@ test('reconnection snapshots preserve streamed text and reject stale cursors', a
   assert.equal((await m.dispatch({ action: 'overview' })).live.thread[0].text, 'Hej världen');
   assert.equal((await m.dispatch({ action: 'events', epoch: 'old', after: 0 })).reset, true);
 });
+
+test('question choices are validated and responses cannot be replayed', async t => {
+  const { manager: m, servers } = fixture(t);
+  const a = await m.dispatch({ action: 'register', name: 'A' });
+  await m.server(a.id);
+  const s = servers[0];
+  const request = { id: 12, method: 'item/tool/requestUserInput',
+    params: { threadId: 'thread', questions: [{ id: 'q', options: [{ label: 'Yes' }], isOther: false }] } };
+  s.emit('request', request);
+  const key = (await m.dispatch({ action: 'overview' })).pending[0].key;
+  await assert.rejects(m.dispatch({ action: 'respond', key, answers: { q: 'No' } }), /INVALID_ANSWERS/);
+  await m.dispatch({ action: 'respond', key, answers: { q: 'Yes' } });
+  await assert.rejects(m.dispatch({ action: 'respond', key, answers: { q: 'Yes' } }), /REQUEST_EXPIRED/);
+  s.emit('request', request);
+  assert.notEqual((await m.dispatch({ action: 'overview' })).pending[0].key, key);
+});

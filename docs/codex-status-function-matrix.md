@@ -52,3 +52,15 @@ Matrisen beskriver den levererade DEV-versionens täckning. Kommandona är de be
 | Integrationer | Lokal samordning och frivillig hook-registrering | Ingen Quire-anslutning eller global hook-installation. |
 
 Systemd-status visas under Inställningar → Diagnostik. De befintliga tjänsterna och timer-enheterna läses med `systemctl --user show`. DEV ändrar dem inte.
+
+## Egen Codex-klient
+
+| Område | Status | Återstår |
+|---|---|---|
+| Konversationer | Implementerat start, historik, strömning, resume, fork, namn och arkiv | Praktisk pilot för nya ändringar |
+| Frågor och godkännanden | Explicit svar, alternativ och egna svar, engångsidentifierare | GUI-verifiering med verklig modell |
+| Inkorg | Väntan, resultat, fel och okänd status för klientens trådar | Uppgiftsgranskning och övriga projekt kräver vidare integration |
+| Utkast och bilder | Trådvisa sessionsutkast, förhandsvisning, inklistring och släpp | Utkast överlever inte nödvändigtvis en ny webbläsarsession |
+| Konton | Separata profiler och tidigare autentiserade tester | Experimentella sessioner används inte; överföring ej verifierad |
+| Kö och redigering | Ej aktiverat | Säker protokollsemantik behöver verifieras |
+| Självutveckling | Separata worktrees och reservationer, DEV-release och rollback | Aktivering kräver att inga DEV-körningar påverkas |

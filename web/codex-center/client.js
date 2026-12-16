@@ -77,6 +77,19 @@ export function mountClient(host, { request, data, notice }) {
   let models = [], images = [], pollBusy = false, selectionVersion = 0, pending = [], threadFloor = 0, opening = false;
   const accountInfo = new Map(), loginInfo = new Map(), groupOpen = new Map();
   let sideParts = null, accountDialog = null, threadSearch = '';
+  const scrollPositions = new Map(), drafts = new Map();
+  const draftKey = t => t ? t.accountId + ':' + t.threadId : '';
+  function saveDraft() {
+    if (!selected) return;
+    const key = draftKey(selected), value = { text: input.value, images: [...images] };
+    drafts.set(key, value); scrollPositions.set(key, history.scrollTop);
+    try { sessionStorage.setItem('codex-draft:' + key, JSON.stringify(value)); } catch {}
+  }
+  function restoreDraft(t) {
+    const key = draftKey(t); let value = drafts.get(key);
+    try { value ||= JSON.parse(sessionStorage.getItem('codex-draft:' + key) || 'null'); } catch {}
+    input.value = value?.text || ''; images = value?.images || []; imageInput.value = ''; renderImages();
+  }
   let pinned = [];
   try { pinned = JSON.parse(localStorage.getItem('codex-client-pins') || '[]'); } catch {}
   const shell = el('div', null, 'client-layout'), side = el('aside', null, 'client-side');
@@ -91,7 +104,16 @@ export function mountClient(host, { request, data, notice }) {
   const interrupt = button('Avbryt', () => call(async () => { await rpc('interrupt', selected); }));
   const steer = button('Ge instruktion', () => submit(true));
   controls.append(model, effort, imageInput, send, steer, interrupt);
-  composer.append(input, controls); main.append(toolbar, history, waits, composer); shell.append(side, main); host.append(shell);
+  const previews = el('div', null, 'client-previews');
+  function renderImages() {
+    previews.replaceChildren();
+    images.forEach((url, index) => {
+      const row = el('span'); const img = el('img'); img.src = url; img.alt = 'Bilaga ' + (index + 1); img.width = 64;
+      row.append(img, button('Ta bort', () => { images.splice(index, 1); renderImages(); saveDraft(); })); previews.append(row);
+    });
+  }
+  input.oninput = saveDraft;
+  composer.append(input, previews, controls); main.append(toolbar, history, waits, composer); shell.append(side, main); host.append(shell);
   const messages = {
     ACCOUNT_SELECTION_REQUIRED:'Välj konto under Fler inställningar eller kontrollera att ett konto är inloggat.',
     CHATGPT_LOGIN_REQUIRED:'Logga in på kontot innan du startar en konversation.',
@@ -229,11 +251,23 @@ export function mountClient(host, { request, data, notice }) {
       side.append(el('h2', 'Konversationer'), button('＋ Ny konversation', () => newThread()));
       const search = el('input'); search.placeholder = 'Sök konversationer'; search.value = threadSearch;
       const list = el('div', null, 'client-thread-list');
-      side.append(search, list, button('Hantera konton', showAccounts));
-      sideParts = { search, list };
+      const inbox = el('div', null, 'client-inbox');
+      side.append(inbox, search, list, button('Hantera konton', showAccounts));
+      sideParts = { search, list, inbox };
       search.oninput = () => { threadSearch = search.value; renderSide(); };
     }
-    const { search, list } = sideParts;
+    const { search, list, inbox } = sideParts;
+    inbox.replaceChildren(el('strong', 'Inkorg'));
+    const entries = [];
+    for (const t of overview?.threads || []) {
+      const status = overview.status?.[t.threadId];
+      const kind = ['waiting-input','waiting-approval'].includes(status) ? 'Väntar på mig' :
+        ['failed','interrupted'].includes(status) ? 'Tekniskt problem' : status === 'unknown' ? 'Okänd status' :
+        t.completedAt > (t.readAt || 0) ? 'Nytt resultat' : null;
+      if (kind && !t.archived) entries.push({ t, kind });
+    }
+    inbox.append(el('small', entries.length + ' uppmärksamhetsbehov'));
+    for (const {t, kind} of entries) inbox.append(button(kind + ' · ' + (t.title || t.threadId.slice(0, 8)), () => call(() => openThread(t))));
     list.replaceChildren();
     const groups = new Map();
     for (const t of overview?.threads || []) {
@@ -260,6 +294,7 @@ export function mountClient(host, { request, data, notice }) {
     accountDialog?.renderAccounts?.();
   }
   function newThread() {
+    saveDraft();
     toolbar.replaceChildren(); history.replaceChildren(); waits.replaceChildren();
     ++selectionVersion; opening = false; selected = null; active = false; items.clear(); composer.hidden = true;
     const form = el('form', null, 'client-new');
@@ -339,6 +374,7 @@ export function mountClient(host, { request, data, notice }) {
     items.set(item.id, { ...old, ...item });
   }
   async function openThread(t) {
+    saveDraft(); restoreDraft(t);
     controls.prepend(model, effort);
     const version = ++selectionVersion;
     selected = t; items = new Map(); composer.hidden = false; opening = true;
@@ -374,7 +410,7 @@ export function mountClient(host, { request, data, notice }) {
         await rpc('archive', selectedFields()); selected = null; composer.hidden = true;
         toolbar.replaceChildren(); history.replaceChildren(); await refresh();
       })));
-    renderHistory(); renderSide(); await loadModels(t.accountId);
+    renderHistory(); history.scrollTop = scrollPositions.get(draftKey(t)) ?? history.scrollHeight; renderSide(); await loadModels(t.accountId);
   }
   function renderHistory() {
     const atBottom = history.scrollHeight - history.scrollTop - history.clientHeight < 80;
@@ -402,11 +438,25 @@ export function mountClient(host, { request, data, notice }) {
       if (p.method === 'item/tool/requestUserInput') {
         const fields = {};
         for (const q of p.questions || []) {
-          const field = el('input'); fields[q.id] = field;
-          const label = el('label', q.question); label.append(field); box.append(label);
+          const label = el('label', (q.header ? q.header + ' · ' : '') + q.question);
+          const field = el(q.options?.length ? 'select' : 'input');
+          if (q.options?.length) {
+            option(field, '', 'Välj svar');
+            for (const o of q.options) option(field, o.label, o.label + (o.description ? ' · ' + o.description : ''));
+            if (q.isOther) {
+              option(field, '__other__', 'Eget svar');
+              const other = el('input'); other.placeholder = 'Eget svar'; other.hidden = true;
+              field.onchange = () => { other.hidden = field.value !== '__other__'; };
+              fields[q.id] = () => field.value === '__other__' ? other.value : field.value;
+              label.append(field, other);
+            }
+          } else if (q.isSecret) field.type = 'password';
+          fields[q.id] ||= () => field.value;
+          if (!field.parentNode) label.append(field);
+          box.append(label);
         }
         box.append(button('Svara', () => call(async () => {
-          await rpc('respond', { key: p.key, answers: Object.fromEntries(Object.entries(fields).map(([k,v]) => [k,v.value])) });
+          await rpc('respond', { key: p.key, answers: Object.fromEntries(Object.entries(fields).map(([k,read]) => [k,read()])) });
           await refresh();
         })));
       } else {
@@ -425,19 +475,30 @@ export function mountClient(host, { request, data, notice }) {
     try {
       await rpc(steering ? 'steer' : 'send', { ...fields, text: value, images,
         model: model.value || null, effort: effort.value || null, requestId: crypto.randomUUID() });
-      input.value = ''; images = []; imageInput.value = '';
+      if (selected && draftKey(selected) === draftKey(fields)) {
+        if (input.value === value) input.value = ''; images = []; imageInput.value = ''; renderImages(); saveDraft();
+      }
     } catch (e) { notice(e.message + ' · Kontrollera trådens status före nytt försök.', true); }
     finally { send.disabled = steer.disabled = false; }
   }
   composer.onsubmit = e => { e.preventDefault(); void submit(); };
-  imageInput.onchange = () => call(async () => {
-    images = [];
-    for (const f of [...imageInput.files].slice(0, 4)) {
+  async function addImages(files) {
+    for (const f of [...files].slice(0, 4 - images.length)) {
       if (!['image/png','image/jpeg','image/webp','image/gif'].includes(f.type) || f.size > 1400000) throw Error('Bilden är för stor eller har fel format');
       images.push(await new Promise((resolve, reject) => {
         const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(f);
       }));
     }
+    renderImages(); saveDraft();
+  }
+  imageInput.onchange = () => call(() => addImages(imageInput.files));
+  composer.addEventListener('paste', e => {
+    const files = [...(e.clipboardData?.files || [])].filter(f => f.type.startsWith('image/'));
+    if (files.length) { e.preventDefault(); void call(() => addImages(files)); }
+  });
+  composer.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
+  composer.addEventListener('drop', e => {
+    if (e.dataTransfer?.files.length) { e.preventDefault(); void call(() => addImages(e.dataTransfer.files)); }
   });
   async function poll() {
     if (!host.isConnected || pollBusy) return;
