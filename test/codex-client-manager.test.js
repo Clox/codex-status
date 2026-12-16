@@ -322,3 +322,28 @@ test('shared text drafts are durable, account-bound and reject stale writes', as
   await reopened.dispatch({ action: 'draft/write', ...fields, revision: saved.revision, text: '' });
   assert.equal((await reopened.dispatch({ action: 'draft/read', ...fields })).text, '');
 });
+
+test('plan mode is negotiated and explicitly reset before implementation', async t => {
+  const { manager: m, servers } = fixture(t);
+  const a = await m.dispatch({ action: 'register', name: 'A' });
+  const r = await m.dispatch({ action: 'start', accountId: a.id, projectId: 'test', requestId: 'start' });
+  const fields = { accountId: a.id, threadId: r.thread.id }, server = servers[0];
+  const request = server.request.bind(server);
+  let supported = true;
+  server.request = async (method, params) => {
+    if (method === 'collaborationMode/list') return { data: supported ? [{ mode: 'plan' }, { mode: 'default' }] : [] };
+    if (method === 'model/list') return { data: [{ model: 'test', isDefault: true }] };
+    return request(method, params);
+  };
+  await assert.rejects(m.dispatch({ action: 'send', ...fields, text: 'x', mode: 'invalid', requestId: 'bad' }), /INVALID_MODE/);
+  supported = false;
+  await assert.rejects(m.dispatch({ action: 'send', ...fields, text: 'x', mode: 'plan', requestId: 'unsupported' }), /MODE_UNAVAILABLE/);
+  assert.equal(server.calls.filter(c => c.method === 'turn/start').length, 0);
+  supported = true;
+  await m.dispatch({ action: 'send', ...fields, text: 'Planera', mode: 'plan', requestId: 'plan' });
+  assert.equal(server.calls.find(c => c.method === 'turn/start').params.collaborationMode.mode, 'plan');
+  server.emit('notification', { method: 'turn/completed', params: { threadId: r.thread.id,
+    turn: { id: m.turns.get(r.thread.id), status: 'completed' } } });
+  await m.dispatch({ action: 'send', ...fields, text: 'Implementera', mode: 'default', requestId: 'implement' });
+  assert.equal(server.calls.filter(c => c.method === 'turn/start').at(-1).params.collaborationMode.mode, 'default');
+});

@@ -12,7 +12,7 @@ Reservationen behålls för granskning. Git-loggen visar exakta checkpoints.
 |---|---|---|
 | 1 Övergång | Klar | Återanvändbar instruktion i [desktop-retirement-prompt.md](desktop-retirement-prompt.md). Desktop och äldre kontosystem bevaras. |
 | 2 Samtal | Delvis | Start, historik, strömning, resume, fork, namn, arkiv, modell, nivå och delade textutkast. Kö och redigering av skickade meddelanden saknar verifierad säker semantik. |
-| 3 Frågor | Delvis | Fritext, alternativ och godkänn/nekande finns. Installerad App Server levererar frågor med versionsbundet frågestöd aktiverat. Verkligt kommandogodkännande observerat. Planläge och fler godkännandetyper återstår. |
+| 3 Frågor | Delvis | Fritext, alternativ och godkänn/nekande finns. Installerad App Server levererar frågor med versionsbundet frågestöd aktiverat. Verkligt kommandogodkännande och en uttryckligt besvarad frågebegäran verifierade. Planläge och övergång till standardläge implementerade med versionskontroll. Fler godkännandetyper återstår. |
 | 4 Inkorg | Delvis | Väntande frågor, godkännanden, resultat och fel visas. Uppgiftsgranskning och äldre externa trådar finns i kontrollcentret. Gemensam kvittering mellan alla källor återstår. |
 | 5 Gränssnitt | Delvis | Konversationsnavigering, projektgrupper, sökning, fästen, mobilmeny och PWA. Fullständiga projektfästen och integrerad arbetskö återstår. |
 | 6 Aktivitet | Delvis | Markdown, kod, bilder, textfiler, kommandoutdata, diff och plan från protokollhändelser. Säkra lokala filöppningar och fler binärformat återstår. |
@@ -21,7 +21,7 @@ Reservationen behålls för granskning. Git-loggen visar exakta checkpoints.
 | 9 Äldre system | Delvis | Lokala timers och tjänster inventerade. Beroenden för kvarvarande Desktop-trådar behöver granskas före avveckling. Äldre system bevaras. |
 | 10 Samordning | Delvis | Två separata arbetskopior och reservationer verifierade i riktiga samtidiga körningar. Resume och sändning kontrollerar nu även reservationens ägare och sökväg. Reservationer spärrar inte externa skribenter. |
 | 11 Återhämtning | Delvis | GUI återansluter, okända tillstånd spärrar omsändning. Tydlig kontroll före återanslutning. Tjänstekrasch förlorar väntande frågor och kräver granskning. Utkast sparas lokalt eller uttryckligen som delad text. |
-| 12 Praktiska tester | Delvis | Autentiserade GUI-prov med kodändringar, överlappande körningar, styrning och ett kommandogodkännande. Frågor testade med installerad App Server och syntetisk modell. Mobil provad i Chrome via Tailscale och av användaren på fysisk mobil. |
+| 12 Praktiska tester | Delvis | Autentiserade GUI-prov med kodändringar, överlappande körningar, styrning och ett kommandogodkännande. En riktig frågebegäran besvarad i GUI:t. Mobil provad i Chrome via Tailscale och av användaren på fysisk mobil. |
 | 13 Självutveckling | Delvis | Uppgift och reservation registreras. Separat staging och underhållslås för aktivering och rollback. Självuppdatering under egen aktiv körning spärras. |
 | 14 Prioritering | Klar | Desktop-migrering, Quire och schemalagd utveckling ingår inte. |
 | 15 Säkerhet | Delvis | Regression, protokoll, samtidighet, säkerhets- och GUI-tester inklusive mobil. Ingen automatisk merge eller produktionsdriftsättning. |
@@ -210,3 +210,33 @@ frågor i standardläge. Funktionen är under utveckling i CLI. Klientens egna
 App Server-processer aktiverar flaggan och använder det vanliga
 frågeprotokollet. `node dev/probe-client-question.js` verifierar det med
 syntetisk modell. Ett framtida versionsbyte kräver nytt protokollprov.
+
+## Självutveckling i Codex Status
+
+Efter aktivering av `release.rqOgIEcG` skapades en separat arbetskopia
+från projektets utvecklingsgren `codex/status-primary-client` direkt i
+Codex Status. Tråd `01a280d1-f8c7-77f1-83a0-d6471d654c52` frågade via
+`item/tool/requestUserInput` om återhämtningsavsnittets omfattning.
+Användarens uttryckliga val skickades till den aktuella GUI-begäran.
+Körningen skrev dokumentationen och körde `git diff --check`. Diffen
+granskades och avsnittet införlivades i denna gren. Arbetskopia
+`wt-691fc7d8823346f8a063` och dess reservation bevaras för granskning.
+
+Tailscale-provet kördes igen med en separat Chrome-profil. Användaren har
+också bekräftat fungerande åtkomst från fysisk mobil. Ordinarie installation
+och övriga projekts körningar ändrades inte.
+
+## Senaste verifiering
+
+`node --test test/*.test.js` gav 509 godkända, 1 överhoppat och
+0 fel av 510. Windows-provet kräver Windows. Desktop- och mobilproven
+i Chrome passerade med syntetiska händelser och lokal HTTPS-gateway.
+Planläge och återgång till standard provades mot installerad App Server
+med syntetisk modell. Frågeprotokollet provades även med experimentell
+kapabilitet aktiverad. Autentiserad planering återstår att prova.
+
+Starta DEV med `~/.local/share/codex-status-dev/bin/codex-status-dev open`.
+Vid behov kan föregående release återställas med samma kommando och
+argumentet `rollback` när klienten är i vila. Starta sedan med `open`.
+Privat mobilåtkomst startas med användartjänsten
+`codex-status-dev-mobile.service` och befintlig Tailscale Serve.

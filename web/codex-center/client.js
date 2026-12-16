@@ -136,10 +136,17 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   const controls = el('div', null, 'client-controls'), imageInput = el('input');
   imageInput.type = 'file'; imageInput.accept = 'image/png,image/jpeg,image/webp,image/gif,text/*,.js,.ts,.json,.md,.py,.sh,.yaml,.yml,.csv,.txt'; imageInput.setAttribute('aria-label', 'Bifoga bilder eller textfiler'); imageInput.multiple = true;
   const model = select('Modell'), effort = select('Resonemangsnivå');
+  const mode = select('Arbetsläge'); option(mode, 'default', 'Standard'); mode.hidden = true;
+  const continuePlan = button('Implementera planen', () => {
+    mode.value = 'default'; saveSettings();
+    if (!input.value.trim()) input.value = 'Implementera den godkända planen.';
+    saveDraft(); input.focus();
+  });
+  continuePlan.hidden = true;
   const send = el('button', 'Skicka', 'button'); send.type = 'submit';
   const interrupt = button('Avbryt', () => call(async () => { await rpc('interrupt', selected); }));
   const steer = button('Ge instruktion', () => submit(true));
-  controls.append(model, effort, imageInput, send, steer, interrupt);
+  controls.append(model, effort, mode, imageInput, send, steer, interrupt, continuePlan);
   const previews = el('div', null, 'client-previews');
   function renderImages() {
     previews.replaceChildren();
@@ -188,6 +195,8 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     DRAFT_CONFLICT:'Utkastet ändrades på en annan enhet. Hämta det innan du sparar igen.',
     ACTIVE_RESERVATION_REQUIRED:'Arbetskopians reservation är inte längre knuten till denna tråd. Granska samordningen.',
     WORKTREE_PATH_CHANGED:'Arbetskopians sökväg har ändrats. Granska den innan du fortsätter.',
+    MODE_UNAVAILABLE:'Arbetsläget stöds inte av den här Codex-versionen eller modellen.',
+    INVALID_MODE:'Arbetsläget är ogiltigt.',
     TURN_STATE_REQUIRES_REVIEW:'Codex rapporterar en aktiv körning. Kontrollera dess status innan du fortsätter.',
     TURN_STATE_UNKNOWN:'Körningens status kunde inte verifieras.',
     REQUEST_EXPIRED:'Begäran gäller inte längre. Kontrollera den aktuella körningen.'
@@ -204,7 +213,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   }
   function saveSettings() {
     if (!selected) return;
-    try { localStorage.setItem('codex-settings:' + draftKey(selected), JSON.stringify({ model: model.value, effort: effort.value })); } catch {}
+    try { localStorage.setItem('codex-settings:' + draftKey(selected), JSON.stringify({ model: model.value, effort: effort.value, mode: mode.value })); } catch {}
   }
   function restoreSettings(t) {
     try {
@@ -212,19 +221,28 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       if ([...model.options].some(o => o.value === value.model)) model.value = value.model;
       setEfforts();
       if ([...effort.options].some(o => o.value === value.effort)) effort.value = value.effort;
+      if ([...mode.options].some(o => o.value === value.mode)) mode.value = value.mode;
     } catch {}
   }
   model.onchange = () => { setEfforts(); saveSettings(); };
   effort.onchange = saveSettings;
+  mode.onchange = saveSettings;
   let modelLoad = 0;
   async function loadModels(accountId) {
     const version = ++modelLoad;
     models = []; model.replaceChildren(); option(model, '', 'Standardmodell'); setEfforts();
+    mode.replaceChildren(); option(mode, 'default', 'Standard'); mode.hidden = true;
     if (!accountId) return;
     try {
       const r = await rpc('models', { accountId }); if (version !== modelLoad) return; models = r.data || [];
       for (const m of models) if (!m.hidden) option(model, m.model, m.displayName || m.model);
       setEfforts();
+      const modes = await rpc('modes', { accountId }).catch(() => null);
+      if (version !== modelLoad) return;
+      if (modes?.data?.some(m => m.mode === 'plan') && models.some(m => m.isDefault && !m.hidden)) {
+        option(mode, 'plan', 'Planering'); mode.hidden = false;
+        if (selected) restoreSettings(selected);
+      }
     } catch (e) { notice(friendly(e), true); }
   }
   function accountChoice() {
@@ -238,6 +256,9 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     send.disabled = submitting || running || status === 'unknown';
     steer.disabled = submitting || !running || status === 'unknown';
     interrupt.disabled = !running;
+    mode.disabled = running || submitting;
+    const thread = overview?.threads?.find(t => t.threadId === selected.threadId);
+    continuePlan.hidden = running || status !== 'completed' || thread?.lastMode !== 'plan';
     const recover = toolbar.querySelector('[data-recover]');
     if (recover) recover.textContent = status === 'unknown' ? 'Kontrollera och återanslut' : 'Återanslut';
     const usage = overview?.usage?.[selected.threadId], total = usage?.last?.totalTokens;
@@ -420,6 +441,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     const accountLabel = el('label', 'Konto'); accountLabel.append(account);
     const modelLabel = el('label', 'Modell'); modelLabel.append(model);
     const effortLabel = el('label', 'Resonemang'); effortLabel.append(effort);
+    const modeLabel = el('label', 'Arbetsläge'); modeLabel.append(mode);
     const write = el('input'); write.type = 'checkbox';
     const writeLabel = el('label', null, 'client-check'); writeLabel.append(write, document.createTextNode('Tillåt filändringar i en separat arbetskopia'));
     const tree = select('Arbetskopia'); option(tree, '', 'Skapa en ny vid start');
@@ -442,7 +464,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     write.onchange = () => { treeLabel.hidden = taskLabel.hidden = !write.checked; baseLabel.hidden = !write.checked || !!tree.value; };
     tree.onchange = () => { baseLabel.hidden = !write.checked || !!tree.value; };
     account.onchange = () => call(() => loadModels(account.value || accountChoice()));
-    advanced.append(accountLabel, modelLabel, effortLabel, writeLabel, treeLabel, baseLabel, taskLabel);
+    advanced.append(accountLabel, modelLabel, effortLabel, modeLabel, writeLabel, treeLabel, baseLabel, taskLabel);
     const submit = el('button', 'Starta och skicka', 'button client-primary'); submit.type = 'submit';
     const startId = crypto.randomUUID(); let submitted = false, preparedTreeId = null;
     form.onsubmit = e => {
@@ -462,16 +484,16 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
             const chosen = (data()?.worktrees || []).find(t => t.id === treeId);
             if (chosen && !chosen.registered) treeId = (await rpc('register-tree', { projectId: project.value, path: chosen.path })).id;
           }
-          const modelChoice = model.value || null, effortChoice = effort.value || null;
+          const modelChoice = model.value || null, effortChoice = effort.value || null, modeChoice = mode.value;
           started = await rpc('start', { projectId: project.value, worktreeId: treeId, writable: write.checked,
             taskId: write.checked ? task.value || null : null, title: value.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 100),
             accountId: account.value || null, model: modelChoice, requestId: startId });
           const fields = { accountId: started.accountId, threadId: started.thread.id };
           await refresh(); await openThread(fields);
           if ([...model.options].some(o => o.value === modelChoice)) model.value = modelChoice || '';
-          setEfforts(); if (effortChoice) effort.value = effortChoice; saveSettings();
+          setEfforts(); if (effortChoice) effort.value = effortChoice; mode.value = modeChoice; saveSettings();
           input.value = value;
-          await rpc('send', { ...fields, text: value, model: modelChoice, effort: effortChoice, requestId: crypto.randomUUID() });
+          await rpc('send', { ...fields, text: value, model: modelChoice, effort: effortChoice, mode: modeChoice, requestId: crypto.randomUUID() });
           await refresh().catch(() => {});
           input.value = ''; try { sessionStorage.removeItem('codex-new-draft'); } catch {}
         } catch (error) {
@@ -492,7 +514,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   async function openThread(t) {
     document.dispatchEvent(new Event('codex-navigation-selected'));
     saveDraft();
-    controls.prepend(model, effort);
+    controls.prepend(model, effort, mode);
     const version = ++selectionVersion;
     selected = t; visibleItems = 300; restoreDraft(t, version);
     try { localStorage.setItem('codex-client-selected', JSON.stringify({ accountId: t.accountId, threadId: t.threadId })); } catch {}
@@ -639,7 +661,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     submitting = true; updateContext();
     try {
       await rpc(steering ? 'steer' : 'send', { ...fields, text: value, images: sentImages, files: sentFiles,
-        model: model.value || null, effort: effort.value || null, requestId: crypto.randomUUID() });
+        model: model.value || null, effort: effort.value || null, ...(steering ? {} : { mode: mode.value }), requestId: crypto.randomUUID() });
       await refresh().catch(() => {});
       if (selected && draftKey(selected) === draftKey(fields)) {
         if (input.value === value) input.value = '';

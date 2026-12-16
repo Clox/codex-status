@@ -30,7 +30,8 @@ class Synthetic extends EventEmitter {
     }
     if (method === 'account/read') return {account:{type:'chatgpt',email:'synthetic@example.test'}};
     if (method === 'account/rateLimits/read') return {ordinaryUsageAllowed:true};
-    if (method === 'model/list') return {data:[]};
+    if (method === 'model/list') return {data:[{model:'test',displayName:'Test',isDefault:true}]};
+    if (method === 'collaborationMode/list') return {data:[{mode:'default'},{mode:'plan'}]};
     if (method === 'thread/start') return {thread:{id:crypto.randomUUID()}};
     if (method === 'thread/read') return {thread:{id:p.threadId,name:'Test thread'}};
     if (method === 'thread/turns/list') return {data:[]};
@@ -206,6 +207,14 @@ async function main() {
   assert.equal((await manager.dispatch({action:'draft/read',...fields})).text,'Beständigt utkast');
   await evaluate("document.querySelector('.client-composer textarea').value=''; document.querySelector('.client-composer textarea').dispatchEvent(new Event('input')); [...document.querySelectorAll('.client-shared-draft button')].find(b=>b.textContent==='Hämta text').click()");
   await wait("document.querySelector('.client-composer textarea')?.value==='Beständigt utkast'");
+  await wait("!!document.querySelector('.client-controls select[aria-label=\"Arbetsläge\"] option[value=plan]')");
+  await evaluate("document.querySelector('.client-controls select[aria-label=\"Arbetsläge\"]').value='plan'; document.querySelector('.client-composer textarea').value='Planera'; document.querySelector('.client-composer').requestSubmit()");
+  for(let i=0;i<100&&!manager.turns.has(thread);i++) await sleep(100);
+  assert.equal(app.calls.filter(c=>c.method==='turn/start').at(-1).params.collaborationMode.mode,'plan');
+  app.emit('notification',{method:'turn/completed',params:{threadId:thread,turn:{id:manager.turns.get(thread),status:'completed'}}});
+  await wait("[...document.querySelectorAll('.client-composer button')].some(b=>b.textContent==='Implementera planen'&&!b.hidden)");
+  await evaluate("[...document.querySelectorAll('.client-composer button')].find(b=>b.textContent==='Implementera planen').click()");
+  assert.equal(await evaluate("document.querySelector('.client-controls select[aria-label=\"Arbetsläge\"]').value"),'default');
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify({gui:true,mobile:!!process.env.MOBILE,gateway:!!process.env.MOBILE_GATEWAY,synthetic:true,history:true,pairing:true,questionAnswer:true,declinedApproval:true,steering:true,interruption:true,draftAfterReload:true,sharedDraft:true}));
 }

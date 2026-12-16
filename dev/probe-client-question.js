@@ -36,7 +36,7 @@ async function main() {
     '/v1"\nwire_api = "responses"\nrequires_openai_auth = false\n');
   const env = { PATH: '/usr/local/bin:/usr/bin:/bin', HOME: home, CODEX_HOME: profile, LANG: 'C.UTF-8',
     XDG_CONFIG_HOME: home + '/config', XDG_CACHE_HOME: home + '/cache', XDG_DATA_HOME: home + '/data' };
-  server = new AppServer(process.env.CODEX_BIN || process.env.HOME + '/.local/bin/codex', env, home, { accountsDir, home }, { userQuestions: true });
+  server = new AppServer(process.env.CODEX_BIN || process.env.HOME + '/.local/bin/codex', env, home, { accountsDir, home }, { userQuestions: true, experimentalApi: true });
   server.on('request', m => {
     if (m.method === 'item/tool/requestUserInput') {
       asked = true; server.respond(m.id, { answers: { q: { answers: ['Ja'] } } });

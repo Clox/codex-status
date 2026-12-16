@@ -6,6 +6,7 @@
 .client-toolbar,.client-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .client-history{flex:1;max-height:60vh;overflow:auto;min-height:160px}.client-item{margin:12px 0;padding:10px;border-bottom:1px solid #8884}
 .client-composer textarea{width:100%;resize:vertical;box-sizing:border-box}.client-composer[hidden]{display:none}
+.client-advanced label:has(select[hidden]),.client-controls [hidden]{display:none}
 .client-layout input,.client-layout select,.client-layout textarea{color:inherit;background:transparent;border:1px solid #8886;border-radius:6px;padding:6px;max-width:100%}
 .client-layout option{color:#222;background:#fff}.client-code,.client-item pre{overflow:auto}.client-code{position:relative;background:#8882;padding:8px;border-radius:6px}
 .client-markdown pre{white-space:pre;overflow:auto}.client-markdown p{white-space:pre-wrap;overflow-wrap:anywhere}.client-markdown table{border-collapse:collapse}.client-markdown td,.client-markdown th{border:1px solid #8886;padding:5px}

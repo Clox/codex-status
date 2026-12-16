@@ -182,7 +182,7 @@ Välj Codex Status och skapa en separat skrivande worktree i klienten. Välj kon
 
 ## DEV och återställning
 
-Bygg från den dedikerade arbetskopian med dev/install-codex-status-dev först när inga DEV-körningar pågår. Installationen ändrar current och sparar previous. Starta ~/.local/share/codex-status-dev/bin/codex-status-dev open. Återställ med samma kommando och argumentet rollback enligt DEV:s stopprutin. Installera eller starta inte om tjänsten från en körning som använder den. Ordinarie installation och gamla kontosystem lämnas kvar.
+Förbered från den dedikerade arbetskopian med dev/stage-codex-status-dev och aktivera med dev/activate-codex-status-dev när underhållslåset medger det. Aktiveringen ändrar current och sparar previous. Starta ~/.local/share/codex-status-dev/bin/codex-status-dev open. Återställ med samma kommando och argumentet rollback enligt DEV:s stopprutin. Installera eller starta inte om tjänsten från en körning som använder den. Ordinarie installation och gamla kontosystem lämnas kvar.
 
 ## Delade textutkast
 
@@ -191,3 +191,28 @@ per konto och tråd. Skrivning kräver aktuell revision och avvisas vid konflikt
 Bilagor och scrollposition lagras lokalt i webbläsaren. Textutkast skickas
 aldrig till modellen genom lagringsanropet. Mobilgatewayen använder samma
 anrop och lagring som desktop.
+
+## Återhämtning vid kontaktavbrott
+
+Vid okänd körningsstatus spärrar klienten nya meddelanden och styrning.
+Välj **Kontrollera och återanslut** för att återuppta tråden (`resume`).
+Kontrollera status och historik innan du skickar uppgiften igen.
+
+Om mobilen saknar kontakt, kontrollera Tailscale. Klienten försöker
+återansluta automatiskt. Om `/api/bootstrap` svarar med HTTP 401 visas
+**Parkoppla igen**. Följ länken till `/pair` för att förnya parkopplingen.
+
+
+## Planeringsläge
+
+Klienten frågar den installerade App Server efter tillgängliga arbetslägen.
+Planering visas när servern annonserar läget och en tillgänglig modell kan
+väljas. Ett avslutat planeringssteg förbereder ett meddelande för implementation
+på användarens begäran. Användaren skickar själv meddelandet. Nästa tur växlar
+uttryckligen till standardläge.
+
+Stödet använder det experimentella `collaborationMode`-protokollet i
+Codex 0.177.4. Om läget saknas döljs valet. `node dev/probe-client-plan.js`
+provar båda lägena mot installerad App Server med en syntetisk modell.
+Det verifierar protokollet, utan att verifiera planernas innehåll med en
+autentiserad modell.
