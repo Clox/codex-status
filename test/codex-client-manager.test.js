@@ -106,3 +106,27 @@ test('mount namespace hides other client and legacy credentials', t => {
   assert.equal(result.status, 0);
   assert.equal(fs.readFileSync(legacy, 'utf8'), 'synthetic');
 });
+
+test('login opens only the verified official URL through the default browser', async t => {
+  const { manager: m, servers, root } = fixture(t);
+  const a = await m.dispatch({ action: 'register', name: 'A' });
+  await m.server(a.id);
+  const s = servers[0];
+  let url = 'https://auth.openai.com/codex/device';
+  s.request = async method => method === 'account/read' ? { account: null } :
+    { type: 'chatgptDeviceCode', verificationUrl: url, userCode: 'TEST' };
+  const bin = path.join(root, 'xdg-open'), output = path.join(root, 'opened');
+  fs.writeFileSync(bin, '#!/bin/sh\nprintf "%s" "$1" > "$TEST_BROWSER_OUTPUT"\n', { mode: 0o755 });
+  const originalPath = process.env.PATH;
+  process.env.PATH = root + path.delimiter + originalPath;
+  process.env.TEST_BROWSER_OUTPUT = output;
+  try {
+    await assert.rejects(m.dispatch({ action: 'open-login', accountId: a.id }), /LOGIN_EXPIRED/);
+    await m.dispatch({ action: 'login', accountId: a.id });
+    await m.dispatch({ action: 'open-login', accountId: a.id });
+    for (let i = 0; i < 50 && !fs.existsSync(output); i++) await new Promise(r => setTimeout(r, 20));
+    assert.equal(fs.readFileSync(output, 'utf8'), url);
+    url = 'https://example.test/steal';
+    await assert.rejects(m.dispatch({ action: 'login', accountId: a.id }), /LOGIN_URL_INVALID/);
+  } finally { process.env.PATH = originalPath; delete process.env.TEST_BROWSER_OUTPUT; }
+});
