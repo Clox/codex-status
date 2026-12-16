@@ -130,7 +130,10 @@ def menu(*_):
 icon.connect('popup-menu', menu)
 if Notify:
     Notify.init('Codex Status DEV')
-GLib.idle_add(poll)
+def initial_poll():
+    poll()
+    return False
+GLib.idle_add(initial_poll)
 GLib.timeout_add_seconds(30, poll)
 def report_embedding():
     print('DEV tray embedded:', icon.is_embedded(), flush=True)
