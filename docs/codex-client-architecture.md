@@ -224,3 +224,17 @@ Projektfästen använder kontrollcentrets befintliga inställningar och delas
 mellan klienterna. Mobilgatewayen tillåter enbart ändring av projektfästen
 via kontrollcentrets åtgärdsanrop. Inkorgen länkar uppgifter och
 arbetskopior som väntar på granskning till respektive detaljvy.
+
+
+## Kontextkomprimering
+
+En användare kan begära komprimering för en vilande konversation.
+App Server utför arbetet via `thread/compact/start`. Åtgärden kräver
+bekräftelse eftersom den kan använda modellkvot. Vid osäkert svar spärras
+omkörning tills konversationen har återanslutits och kontrollerats.
+`dev/probe-client-plan.js` verifierar även komprimering mot installerad
+App Server med syntetisk modell.
+
+Offlinevyn kontrollerar anslutningen direkt och försöker igen var tredje
+sekund tills tjänsten kan nås. Service workern använder versionerade
+offlineresurser. Autentiserade API-svar cachas fortsatt aldrig.

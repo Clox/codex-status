@@ -7,7 +7,10 @@ if (location.hostname.endsWith('.ts.net')) {
   const banner = document.createElement('div'); banner.id = 'mobile-connection'; banner.hidden = true;
   banner.setAttribute('role', 'status'); document.body.append(banner);
   function offline() { banner.textContent = 'Ingen kontakt. Kontrollera Tailscale. Återansluter när nätverket är tillgängligt.'; banner.hidden = false; }
+  let checking = false, retry;
   async function check() {
+    if (checking) return;
+    checking = true;
     try {
       const response = await fetch('/api/bootstrap', { cache: 'no-store' });
       if (document.body.dataset.offline && (response.ok || response.status === 401)) {
@@ -22,11 +25,17 @@ if (location.hostname.endsWith('.ts.net')) {
       if (!response.ok) return offline();
       banner.hidden = true;
     } catch { offline(); }
+    finally {
+      checking = false;
+      clearTimeout(retry);
+      if (document.body.dataset.offline) retry = setTimeout(() => void check(), 3000);
+    }
   }
   window.addEventListener('offline', offline);
   window.addEventListener('online', () => void check());
   window.addEventListener('pageshow', () => void check());
   if (!navigator.onLine) offline();
+  void check();
   document.addEventListener('visibilitychange', () => { if (!document.hidden) void check(); });
   setInterval(() => void check(), 30000);
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/mobile-sw.js').catch(() => {});

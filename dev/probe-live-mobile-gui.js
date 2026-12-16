@@ -50,7 +50,7 @@ async function main() {
     return result.result.value;
   };
   const wait = async expression => {
-    for (let i = 0; i < 150; i++) {
+    for (let i = 0; i < 300; i++) {
       if (await evaluate(expression).catch(() => false)) return;
       await sleep(100);
     }

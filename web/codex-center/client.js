@@ -261,6 +261,8 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     continuePlan.hidden = running || status !== 'completed' || thread?.lastMode !== 'plan';
     const recover = toolbar.querySelector('[data-recover]');
     if (recover) recover.textContent = status === 'unknown' ? 'Kontrollera och återanslut' : 'Återanslut';
+    const compact = toolbar.querySelector('[data-compact]');
+    if (compact) compact.disabled = running || submitting || status === 'unknown';
     const usage = overview?.usage?.[selected.threadId], total = usage?.last?.totalTokens;
     label.textContent = [status === 'unknown' ? 'Kontakt förlorad. Kontrollera och återanslut före nytt meddelande.' : statusLabels[status] || 'Redo',
       Number.isFinite(total) ? total.toLocaleString('sv-SE') + ' kontexttoken' : '',
@@ -568,12 +570,19 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       await rpc('resume', selectedFields()); await openThread(t);
     }));
     recoverButton.dataset.recover = '';
+    const compactButton = button('Komprimera kontext', () => call(async () => {
+      if (!confirm('Komprimera konversationens kontext? Det kan använda modellkvot.')) return;
+      await rpc('compact', { ...selectedFields(), requestId: crypto.randomUUID() });
+      await refresh();
+    }));
+    compactButton.dataset.compact = '';
     toolbar.replaceChildren(context,
       button('Fäst / lossa', () => {
         pinned = pinned.includes(t.threadId) ? pinned.filter(x => x !== t.threadId) : [...pinned, t.threadId];
         localStorage.setItem('codex-client-pins', JSON.stringify(pinned)); renderSide();
       }),
       recoverButton,
+      compactButton,
       button('Förgrena', () => call(async () => {
         const f = await rpc('fork', selectedFields()); await refresh();
         await openThread({ threadId: f.thread.id, accountId: t.accountId });

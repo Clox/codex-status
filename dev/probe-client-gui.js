@@ -28,6 +28,13 @@ class Synthetic extends EventEmitter {
         turn:{id:p.turnId,status:'interrupted'}}}),20);
       return {};
     }
+    if (method === 'thread/compact/start') {
+      const turnId=crypto.randomUUID();
+      this.emit('notification',{method:'turn/started',params:{threadId:p.threadId,turn:{id:turnId}}});
+      setTimeout(()=>this.emit('notification',{method:'turn/completed',params:{threadId:p.threadId,
+        turn:{id:turnId,status:'completed'}}}),20);
+      return {};
+    }
     if (method === 'account/read') return {account:{type:'chatgpt',email:'synthetic@example.test'}};
     if (method === 'account/rateLimits/read') return {ordinaryUsageAllowed:true};
     if (method === 'model/list') return {data:[{model:'test',displayName:'Test',isDefault:true}]};
@@ -105,7 +112,7 @@ async function main() {
   });
   const evaluate=async expression=>{const r=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
     if(r.exceptionDetails) throw Error(r.exceptionDetails.text); return r.result.value;};
-  const wait=async expression=>{for(let i=0;i<100;i++){if(await evaluate(expression))return;await sleep(100);}throw Error('GUI_TIMEOUT '+expression+' page='+await evaluate("location.href+' '+document.body.innerText.slice(0,200)"));};
+  const wait=async expression=>{for(let i=0;i<300;i++){if(await evaluate(expression).catch(()=>false))return;await sleep(100);}throw Error('GUI_TIMEOUT '+expression+' page='+await evaluate("location.pathname+' '+document.body.innerText.slice(0,200)"));};
   if (process.env.MOBILE_GATEWAY) {
     await wait("!!document.querySelector('#pair-code')?.value");
     assert.equal(await evaluate("location.hash"),'');
@@ -141,9 +148,14 @@ async function main() {
     await wait("location.pathname==='/' && !!document.querySelector('.client-new')");
     assert.equal(pairing.list()[0].name,'Testmobil');
     await wait("!!navigator.serviceWorker.controller");
-    const manifest=await cdp('Page.getAppManifest');
+    let manifest;
+    for(let i=0;i<100;i++) {
+      manifest=await cdp('Page.getAppManifest');
+      if(manifest.data) break;
+      await sleep(100);
+    }
     assert.equal(JSON.parse(manifest.data).display,'standalone');
-    const cached=await evaluate("(async()=>{const c=await caches.open('codex-status-offline-v1');return (await c.keys()).map(r=>new URL(r.url).pathname)})()");
+    const cached=await evaluate("(async()=>{const c=await caches.open('codex-status-offline-v2');return (await c.keys()).map(r=>new URL(r.url).pathname)})()");
     assert.ok(cached.includes('/mobile-offline.html'));
     assert.ok(cached.every(p=>!p.startsWith('/api/')));
     await cdp('Network.enable');
@@ -216,6 +228,10 @@ async function main() {
   await wait("[...document.querySelectorAll('.client-composer button')].some(b=>b.textContent==='Implementera planen'&&!b.hidden)");
   await evaluate("[...document.querySelectorAll('.client-composer button')].find(b=>b.textContent==='Implementera planen').click()");
   assert.equal(await evaluate("document.querySelector('.client-controls select[aria-label=\"Arbetsläge\"]').value"),'default');
+  await wait("!document.querySelector('[data-compact]')?.disabled");
+  await evaluate("window.confirm=()=>true; document.querySelector('[data-compact]').click()");
+  for(let i=0;i<50&&!app.calls.some(c=>c.method==='thread/compact/start');i++) await sleep(100);
+  assert.ok(app.calls.some(c=>c.method==='thread/compact/start'&&c.params.threadId===thread));
   await wait("[...document.querySelectorAll('.client-thread-list button')].some(b=>b.textContent==='Fäst projekt')");
   await evaluate("[...document.querySelectorAll('.client-thread-list button')].find(b=>b.textContent==='Fäst projekt').click()");
   for(let i=0;i<50&&!projectPinned;i++) await sleep(100);

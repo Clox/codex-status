@@ -1,6 +1,6 @@
 'use strict';
 // Only public offline assets are cached. API responses and authenticated pages stay on the network.
-const CACHE = 'codex-status-offline-v1';
+const CACHE = 'codex-status-offline-v2';
 const PUBLIC = ['/mobile-offline.html', '/mobile.css', '/mobile-client.js', '/mobile-icon.svg'];
 self.addEventListener('install', event => {
   event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(PUBLIC)).then(() => self.skipWaiting()));

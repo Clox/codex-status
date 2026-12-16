@@ -347,3 +347,22 @@ test('plan mode is negotiated and explicitly reset before implementation', async
   await m.dispatch({ action: 'send', ...fields, text: 'Implementera', mode: 'default', requestId: 'implement' });
   assert.equal(server.calls.filter(c => c.method === 'turn/start').at(-1).params.collaborationMode.mode, 'default');
 });
+
+test('compaction requires an idle thread and never retries an uncertain request', async t => {
+  const { manager: m, servers } = fixture(t);
+  const a = await m.dispatch({ action: 'register', name: 'A' });
+  const r = await m.dispatch({ action: 'start', accountId: a.id, projectId: 'test', requestId: 'start' });
+  const fields = { accountId: a.id, threadId: r.thread.id }, server = servers[0];
+  await m.dispatch({ action: 'send', ...fields, text: 'Hej', requestId: 'send' });
+  await assert.rejects(m.dispatch({ action: 'compact', ...fields, requestId: 'busy' }), /TURN_ALREADY_ACTIVE/);
+  server.emit('notification', { method: 'turn/completed', params: { threadId: r.thread.id,
+    turn: { id: m.turns.get(r.thread.id), status: 'completed' } } });
+  const request = server.request.bind(server);
+  server.request = async (method, params) => {
+    if (method === 'thread/compact/start') throw Error('APP_SERVER_TIMEOUT');
+    return request(method, params);
+  };
+  await assert.rejects(m.dispatch({ action: 'compact', ...fields, requestId: 'compact' }), /TIMEOUT/);
+  assert.equal(m.status.get(r.thread.id), 'unknown');
+  await assert.rejects(m.dispatch({ action: 'compact', ...fields, requestId: 'retry' }), /REQUIRES_REVIEW/);
+});

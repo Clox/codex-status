@@ -50,6 +50,20 @@ async function main() {
       collaborationMode: { mode, settings: { model: 'test', developer_instructions: null } } });
     assert.equal(await done, 'completed');
   }
+  const compactEvents = [];
+  const compacted = new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error('COMPACT_TIMEOUT')), 20000);
+    const listener = m => {
+      if (m.params?.threadId === thread.thread.id) compactEvents.push(m.method);
+      if (m.method === 'turn/completed' && m.params.threadId === thread.thread.id) {
+        clearTimeout(timer); server.off('notification', listener); resolve(m.params.turn.status);
+      }
+    };
+    server.on('notification', listener);
+  });
+  await server.request('thread/compact/start', { threadId: thread.thread.id });
+  assert.equal(await compacted, 'completed');
+  console.log(JSON.stringify({ compactionCompleted: true, events: compactEvents.filter(x => x.startsWith('turn/') || x.startsWith('item/')), synthetic: true }));
   console.log(JSON.stringify({ planAndDefaultCompleted: true, synthetic: true }));
 }
 main().catch(e => { console.error(e.message); process.exitCode = 1; }).finally(() => {

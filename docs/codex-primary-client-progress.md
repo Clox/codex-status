@@ -11,7 +11,7 @@ Reservationen behålls för granskning. Git-loggen visar exakta checkpoints.
 | Etapp | Läget | Verifiering och återstående arbete |
 |---|---|---|
 | 1 Övergång | Klar | Återanvändbar instruktion i [desktop-retirement-prompt.md](desktop-retirement-prompt.md). Desktop och äldre kontosystem bevaras. |
-| 2 Samtal | Delvis | Start, historik, strömning, resume, fork, namn, arkiv, modell, nivå och delade textutkast. Kö och redigering av skickade meddelanden saknar verifierad säker semantik. |
+| 2 Samtal | Delvis | Start, historik, strömning, resume, fork, namn, arkiv, modell, nivå och delade textutkast. Kontextkomprimering kan begäras uttryckligen och spärras vid osäker status. Kö och redigering av skickade meddelanden saknar verifierad säker semantik. |
 | 3 Frågor | Delvis | Fritext, alternativ och godkänn/nekande finns. Installerad App Server levererar frågor med versionsbundet frågestöd aktiverat. Verkligt kommandogodkännande och en uttryckligt besvarad frågebegäran verifierade. Planläge och övergång till standardläge implementerade med versionskontroll. Fler godkännandetyper återstår. |
 | 4 Inkorg | Delvis | Väntande frågor, godkännanden, resultat och fel visas. Uppgifter och arbetskopior för granskning länkas från inkorgen. Äldre externa trådar finns i kontrollcentret. Gemensam kvittering mellan alla källor återstår. |
 | 5 Gränssnitt | Delvis | Konversationsnavigering, projektgrupper, sökning, fästen, mobilmeny och PWA. Projektfästen delas med kontrollcentret. Arbetskön öppnas från sidopanelen. Fullständig köhantering återstår. |
@@ -257,3 +257,13 @@ webbläsartimeout och passerade vid omkörning. Provets egen parkoppling
 Rekommendation vid denna checkpoint är avgränsad pilotdrift. Kontobunden
 historik, osäkra körningstillstånd, väntande frågor vid tjänstekrasch och
 ännu ej verifierad kö- och redigeringssemantik begränsar en bred övergång.
+
+## Senare kandidat
+
+Kontextkomprimering har verifierats mot installerad App Server med syntetisk
+modell och i GUI med syntetiska händelser. Regressionen gav 510 godkända,
+1 överhoppat Windows-prov och 0 fel av 511. Ett mobilprov fick timeout vid
+återanslutning och ett senare prov saknade manifestdata vid första läsningen.
+Mobilens offlinesida försöker nu återansluta regelbundet även om webbläsaren
+missar nätverkshändelsen. Service worker använder en ny cacheversion.
+Desktop- och mobilproven passerade vid omkörning.

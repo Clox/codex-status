@@ -59,6 +59,7 @@ Systemd-status visas under Inställningar → Diagnostik. De befintliga tjänste
 |---|---|---|
 | Konversationer | Implementerat start, historik, strömning, resume, fork, namn och arkiv | Praktisk pilot för nya ändringar |
 | Frågor och godkännanden | Explicit svar, alternativ och egna svar, engångsidentifierare | Autentiserad fråga och kommandogodkännande provade. Fler godkännandetyper återstår |
+| Kontextkomprimering | Uttrycklig begäran för vilande tråd | Installerat protokoll och syntetiskt GUI provade |
 | Planering | Versionsförhandlat planläge och återgång till standard | Installerat protokoll och syntetiskt GUI provade. Autentiserad planering återstår |
 | Inkorg | Väntan, resultat, fel och okänd status för klientens trådar | Granskningsuppgifter och arbetskopior länkas till kontrollcentret. Äldre externa trådar kräver vidare integration |
 | Utkast och bilder | Lokala trådvisa utkast, delad text med revisionskontroll, förhandsvisning, inklistring och släpp | Utkast överlever inte nödvändigtvis en ny webbläsarsession |
