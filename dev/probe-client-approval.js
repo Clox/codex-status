@@ -2,7 +2,8 @@
 
 const assert = require('node:assert/strict');
 const { AppServer } = require('../lib/codex-app-server');
-const server = new AppServer(process.env.PROBE_CODEX, { ...process.env }, process.cwd());
+const env = require('./synthetic-probe-guard').syntheticEnvironment();
+const server = new AppServer(process.env.PROBE_CODEX, env, process.cwd());
 let approval = false;
 server.on('request', m => {
   if (m.method === 'item/commandExecution/requestApproval') {

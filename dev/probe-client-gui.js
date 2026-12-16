@@ -10,13 +10,15 @@ process.env.HOME = root;
 for (const [k,v] of Object.entries({CODEX_HOME:'codex', XDG_CONFIG_HOME:'config', XDG_CACHE_HOME:'cache', XDG_DATA_HOME:'data'}))
   process.env[k] = path.join(root,v);
 const { ClientManager } = require('../lib/codex-client-manager');
-const { addProject } = require('../lib/codex-center');
+const { addProject, createTask, setTaskStatus } = require('../lib/codex-center');
 const { createCenterServer } = require('../lib/codex-center-service');
 const project = path.join(root,'project'), store = path.join(root,'store.json'), client = path.join(root,'client');
 fs.mkdirSync(project);
 execFileSync('git',['init','-q',project]);
 execFileSync('git',['-C',project,'-c','user.name=Test','-c','user.email=test@example.test','commit','-q','--allow-empty','-m','seed']);
 addProject({id:'test',name:'Test',path:project},store);
+createTask({id:'review-test',projectId:'test',title:'Granska prov'},store);
+setTaskStatus('review-test','review',{},store);
 let app;
 class Synthetic extends EventEmitter {
   constructor() { super(); app = this; }
@@ -112,7 +114,7 @@ async function main() {
   });
   const evaluate=async expression=>{const r=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
     if(r.exceptionDetails) throw Error(r.exceptionDetails.text); return r.result.value;};
-  const wait=async expression=>{for(let i=0;i<300;i++){if(await evaluate(expression).catch(()=>false))return;await sleep(100);}throw Error('GUI_TIMEOUT '+expression+' page='+await evaluate("location.pathname+' '+document.body.innerText.slice(0,200)"));};
+  const wait=async expression=>{for(let i=0;i<300;i++){if(await evaluate(expression).catch(()=>false))return;await sleep(100);}throw Error('GUI_TIMEOUT '+expression+' page='+await evaluate("location.pathname+' '+document.body.innerText.slice(0,1000)+' '+document.querySelector('#notice')?.textContent"));};
   if (process.env.MOBILE_GATEWAY) {
     await wait("!!document.querySelector('#pair-code')?.value");
     assert.equal(await evaluate("location.hash"),'');
@@ -205,6 +207,13 @@ async function main() {
   await evaluate("document.querySelector('.client-composer textarea').value='Fortsätt försiktigt'; [...document.querySelectorAll('.client-composer button')].find(b=>b.textContent==='Ge instruktion').click()");
   for(let i=0;i<50&&!app.calls.some(c=>c.method==='turn/steer');i++) await sleep(100);
   assert.ok(app.calls.some(c=>c.method==='turn/steer'&&c.params.expectedTurnId===turn));
+  await wait("[...document.querySelectorAll('.client-controls button')].some(b=>b.textContent==='Köa till nästa körning'&&!b.disabled)");
+  await evaluate("document.querySelector('.client-composer textarea').value='Nästa uppgift'; [...document.querySelectorAll('.client-controls button')].find(b=>b.textContent==='Köa till nästa körning').click()");
+  await wait("!!document.querySelector('.client-queue-row')?.textContent.includes('Nästa uppgift')");
+  await evaluate("[...document.querySelectorAll('.client-queue-row button')].find(b=>b.textContent==='Redigera').click(); document.querySelector('.client-queue-row textarea').value='Ändrad uppgift'; document.querySelector('.client-queue-row textarea').dispatchEvent(new Event('input')); [...document.querySelectorAll('.client-queue-row button')].find(b=>b.textContent==='Spara ändring').click()");
+  await wait("!!document.querySelector('.client-queue-row')?.textContent.includes('Ändrad uppgift')");
+  await evaluate("[...document.querySelectorAll('.client-queue-row button')].find(b=>b.textContent==='Ta bort').click()");
+  await wait("!document.querySelector('.client-queue-row')");
   await evaluate("[...document.querySelectorAll('.client-composer button')].find(b=>b.textContent==='Avbryt').click()");
   for(let i=0;i<50&&manager.turns.has(thread);i++) await sleep(100);
   assert.equal(manager.status.get(thread),'interrupted');
@@ -237,6 +246,9 @@ async function main() {
   for(let i=0;i<50&&!projectPinned;i++) await sleep(100);
   assert.equal(projectPinned,true);
   await wait("[...document.querySelectorAll('.client-inbox button')].some(b=>b.textContent.includes('Granska prov'))");
+  await evaluate("[...document.querySelectorAll('.client-inbox button')].find(b=>b.textContent==='Visa inkorg').click()");
+  await wait("!!document.querySelector('dialog[open]')?.textContent.includes('Gemensam inkorg')");
+  await evaluate("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent==='Stäng').click()");
   await evaluate("[...document.querySelectorAll('.client-inbox button')].find(b=>b.textContent.includes('Granska prov')).click()");
   await wait("!!document.querySelector('dialog[open]')?.textContent.includes('Granska prov')");
   assert.deepEqual(errors,[]);

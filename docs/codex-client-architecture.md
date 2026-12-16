@@ -238,3 +238,61 @@ App Server med syntetisk modell.
 Offlinevyn kontrollerar anslutningen direkt och försöker igen var tredje
 sekund tills tjänsten kan nås. Service workern använder versionerade
 offlineresurser. Autentiserade API-svar cachas fortsatt aldrig.
+
+## Beständig återhämtning och meddelandekö
+
+Klienttjänsten skriver till sitt privata tillstånd med atomiskt byte och
+synkronisering till disk. Körningsstatus, turn-id, reservationens koppling,
+begäransjournal och körevisioner bevaras. En väntande protokollbegäran
+finns endast i den App Server-process som skapade den. Vid processförlust
+visas journaluppgifterna som utgångna eller osäkra. Gamla svar återspelas
+aldrig. Återanslutning kontrollerar serverns tillstånd innan nytt arbete
+kan startas.
+
+Textkön har separata lägen för instruktion till pågående körning, nästa
+körning och oskickat utkast. En köpost skickas efter en bekräftat avslutad
+körning. Vid fel, avbrott, omstart eller osäkert sändningsresultat pausas
+kön. En osäker post måste granskas och tas bort innan kön kan fortsätta.
+Ändringar kräver aktuell revision och kan därför inte skriva över en annan
+klients ändringar. Bilagor köas inte.
+
+## Gemensam inkorg
+
+Inkorgen beräknas från klientens trådar, levande begäranden,
+återhämtningsjournal, uppgifter, reservationer och observerade kontofel.
+Läststatus och kvittering lagras i tjänsten och delas mellan dator och mobil.
+En levande begäran kan endast besvaras genom sitt aktuella protokoll-id.
+Äldre externa Desktop-trådar finns fortsatt i kontrollcentret.
+
+## Självutveckling
+
+Öppna en skrivande Codex Status-tråd med giltig reservation. Committa
+ändringarna och välj **Förbered DEV**. Förberedelsen arkiverar exakt
+committat HEAD från den konfigurerade Git-repositorien och ändrar inte den
+aktiva releasen. En smutsig arbetskopia avvisas. Förberedda kandidater visas
+under **DEV-releaser** med commit och kontrollsumma.
+
+Kör det visade kommandot på datorn när klienten är i vila. Underhållslåset
+avvisar aktivering vid aktiva eller okända körningar. Kommandot verifierar
+kandidatens innehåll, bevarar föregående release och startar DEV igen.
+Använd `~/.local/share/codex-status-dev/bin/codex-status-dev rollback`
+för återställning när klienten är i vila. Starta sedan med `open`.
+Ordinarie installation, Desktop och äldre kontosystem påverkas inte.
+
+## Lokala filer och granskning
+
+Filvyn accepterar relativa sökvägar till spårade UTF-8-filer inom den
+registrerade arbetskopian. Symboliska länkar, miljöfiler och vanliga
+nyckelformat spärras. Storleksgränsen är 256 KiB. Bilagor skickas först när
+användaren uttryckligen skickar meddelandet. Diffvyn jämför med registrerad
+basgren eller HEAD när bas saknas och visar även status för ospårade filer.
+Diffar är storleksbegränsade och undantar miljö- och nyckelfiler.
+
+## Testskriptens gränser
+
+Autentiserade GUI-prober väntar på användarens svar och skickar inga
+godkännanden eller frågesvar. De få protokollprober som besvarar begäranden
+startar en lokal syntetisk modell med en tillfällig profil. Godkännande- och
+transportproberna kräver dessutom verifierad syntetisk konfiguration.
+Den tidigare incidenten med automatisk klickning av ett pwd-godkännande
+är dokumenterad i föregående checkpoint.

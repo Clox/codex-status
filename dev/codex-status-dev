@@ -36,7 +36,7 @@ start_client() {
   binary=$(PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH" command -v codex) || { printf 'Codex saknas i PATH.\n' >&2; return 1; }
   systemd-run --user --quiet --collect --unit="$client_unit" --property=Type=exec \
     --setenv="CODEX_CLIENT_ROOT=$base/state/client" --setenv="CODEX_CENTER_STORE=$base/state/store.json" \
-    --setenv="CODEX_CLIENT_BINARY=$binary" "$dev_node" "$base/current/bin/codex-client-daemon.js"
+    --setenv="CODEX_STATUS_DEV_BASE=$base" --setenv="CODEX_CLIENT_BINARY=$binary" "$dev_node" "$base/current/bin/codex-client-daemon.js"
 }
 
 start_service() {
@@ -74,6 +74,15 @@ case "${1:-open}" in
     else
       exec "$dev_node" "$base/current/bin/codex-mobile-gateway.js" pairing-code "$base/state/mobile"
     fi
+    ;;
+  activate-pending)
+    release=${2:?Ange release-id}
+    [[ $release =~ ^release\.[A-Za-z0-9]+$ ]] || { echo 'Ogiltigt release-id.' >&2; exit 64; }
+    mobile_active=0
+    if systemctl --user is-active --quiet codex-status-dev-mobile.service; then mobile_active=1; fi
+    /bin/bash "$base/current/bin/codex-release-activate.sh" "$base" "$release"
+    start_service
+    if (( mobile_active )); then systemctl --user start codex-status-dev-mobile.service; fi
     ;;
   open|focus)
     fragment=''
@@ -124,5 +133,5 @@ case "${1:-open}" in
       --setenv GIT_OPTIONAL_LOCKS 0 "$dev_node" "$base/current/bin/codex-center" "$@"
     ;;
   status) systemctl --user status --no-pager "$unit" ;;
-  *) printf 'Usage: %s {open|start|stop|status|cli|focus|rollback}\n' "$0" >&2; exit 64 ;;
+  *) printf 'Usage: %s {open|start|stop|status|cli|focus|rollback|activate-pending RELEASE}\n' "$0" >&2; exit 64 ;;
 esac

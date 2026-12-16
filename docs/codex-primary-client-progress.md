@@ -11,21 +11,21 @@ Reservationen behålls för granskning. Git-loggen visar exakta checkpoints.
 | Etapp | Läget | Verifiering och återstående arbete |
 |---|---|---|
 | 1 Övergång | Klar | Återanvändbar instruktion i [desktop-retirement-prompt.md](desktop-retirement-prompt.md). Desktop och äldre kontosystem bevaras. |
-| 2 Samtal | Delvis | Start, historik, strömning, resume, fork, namn, arkiv, modell, nivå och delade textutkast. Kontextkomprimering kan begäras uttryckligen och spärras vid osäker status. Kö och redigering av skickade meddelanden saknar verifierad säker semantik. |
-| 3 Frågor | Delvis | Fritext, alternativ och godkänn/nekande finns. Installerad App Server levererar frågor med versionsbundet frågestöd aktiverat. Verkligt kommandogodkännande och en uttryckligt besvarad frågebegäran verifierade. Planläge och övergång till standardläge implementerade med versionskontroll. Fler godkännandetyper återstår. |
-| 4 Inkorg | Delvis | Väntande frågor, godkännanden, resultat och fel visas. Uppgifter och arbetskopior för granskning länkas från inkorgen. Äldre externa trådar finns i kontrollcentret. Gemensam kvittering mellan alla källor återstår. |
-| 5 Gränssnitt | Delvis | Konversationsnavigering, projektgrupper, sökning, fästen, mobilmeny och PWA. Projektfästen delas med kontrollcentret. Arbetskön öppnas från sidopanelen. Fullständig köhantering återstår. |
-| 6 Aktivitet | Delvis | Markdown, kod, bilder, textfiler, kommandoutdata, diff och plan från protokollhändelser. Säkra lokala filöppningar och fler binärformat återstår. |
-| 7 Konton | Delvis | Separata profiler, inloggning, utloggning, namn, kvot, modeller och val. Fyra autentiserade profiler kontrollerade. Två samtidiga skrivande prov på olika konton slutförda. Ny interaktiv inloggning ej testad denna omgång. |
+| 2 Samtal | Delvis | Start, historik, strömning, resume, fork, namn, arkiv, modell, nivå, komprimering och delade utkast. Beständig textkö med revisioner och uttrycklig återstart efter osäkerhet. Redigering av skickade meddelanden är avstängd. |
+| 3 Frågor | Delvis | Fritext, alternativ och engångsgodkännanden. Planläge och standardläge förhandlas med installerat protokoll. Begäranden journalförs och blir ogiltiga vid processförlust. Fler godkännandetyper återstår. |
+| 4 Inkorg | Delvis | Gemensam serverlagrad läststatus och kvittering för klientens resultat, frågor, fel och granskningsbehov. Sökning, filter och sidvisning. Äldre externa trådar kräver fortsatt integration. |
+| 5 Gränssnitt | Delvis | Projektgrupper, fästen, sökning, mobilmeny, inkorg och arbetskö. Textkön kan redigeras, flyttas, pausas och tas bort. Komplett integrering av äldre kontrollcenter återstår. |
+| 6 Aktivitet | Delvis | Markdown, bilder, textfiler, kommandoutdata, diff och plan. Lokala spårade textfiler kan visas inom arbetskopian. Fler binärformat återstår. |
+| 7 Konton | Delvis | Separata profiler, namn, inloggning, uttrycklig återautentisering, kvoter, modeller och körningsantal. Återautentisering loggar ut profilen efter bekräftelse och kräver ny inloggning på samma konto. Ny interaktiv inloggning ej provad denna omgång. |
 | 8 Kontobunden historik | Klar enligt vald begränsning | Trådar stannar i samma profil. Experimentella kontosessioner används inte. Säker överföring mellan konton ej verifierad. |
 | 9 Äldre system | Delvis | Lokala timers och tjänster inventerade. Beroenden för kvarvarande Desktop-trådar behöver granskas före avveckling. Äldre system bevaras. |
 | 10 Samordning | Delvis | Två separata arbetskopior och reservationer verifierade i riktiga samtidiga körningar. Resume och sändning kontrollerar nu även reservationens ägare och sökväg. Reservationer spärrar inte externa skribenter. |
-| 11 Återhämtning | Delvis | GUI återansluter, okända tillstånd spärrar omsändning. Tydlig kontroll före återanslutning. Tjänstekrasch förlorar väntande frågor och kräver granskning. Utkast sparas lokalt eller uttryckligen som delad text. |
-| 12 Praktiska tester | Delvis | Autentiserade GUI-prov med kodändringar, överlappande körningar, styrning och ett kommandogodkännande. En riktig frågebegäran besvarad i GUI:t. Mobil provad i Chrome via Tailscale och av användaren på fysisk mobil. |
-| 13 Självutveckling | Delvis | Uppgift och reservation registreras. Separat staging och underhållslås för aktivering och rollback. Självuppdatering under egen aktiv körning spärras. |
+| 11 Återhämtning | Delvis | Beständig journal, okänd status och spärrad omsändning. Frågor från förlorad process kan inte besvaras igen. Kö pausas vid omstart, avbrott och fel. Verklig processförlust med syntetisk worker provad med SIGKILL. |
+| 12 Praktiska tester | Delvis | Tidigare autentiserade GUI-körningar verifierade kodändring, parallellitet, styrning och fråga. Denna omgång använder syntetiska GUI- och protokollprov samt isolerad felinjektion. Mobil via Tailscale ingår i slutprovet. |
+| 13 Självutveckling | Delvis | En reserverad utvecklingstråd kan förbereda ett rent committat HEAD utan avbrott. Kandidaten hashas och aktivering kräver separat uttryckligt kommando och underhållslås. Rollback bevaras. Aktivering från GUI saknas. |
 | 14 Prioritering | Klar | Desktop-migrering, Quire och schemalagd utveckling ingår inte. |
-| 15 Säkerhet | Delvis | Regression, protokoll, samtidighet, säkerhets- och GUI-tester inklusive mobil. Ingen automatisk merge eller produktionsdriftsättning. |
-| 16 Leverans | Delvis | DEV aktiveras med rollback bevarad. Avgränsade autentiserade prov genomförda. Huvudklient kräver användarens beslut och fortsatt pilotuppföljning. |
+| 15 Säkerhet | Delvis | Regression, säkerhets- och protokollprov, samtidiga körevisioner, processkrasch och releasegrind testade. Autentiserade prov besvarar inga begäranden automatiskt. Ingen automatisk merge eller produktionsdriftsättning. |
+| 16 Leverans | Delvis | DEV byggs separat och aktiveras med underhållslås och rollback. Huvudklient kräver användarens beslut och fortsatt verifiering enligt hinderlistan nedan. |
 
 ## Mobil och Tailscale
 
@@ -279,3 +279,40 @@ Den senaste ändringen av offlineåteranslutning provades i mobilstorlek.
 Fysisk mobil har tidigare verifierats av användaren.
 
 Den här rapportuppdateringen är dokumentation efter aktiveringen.
+
+## Implementationsomgång 2026-12-16
+
+Den här tabellen beskriver nuvarande arbetskopia. Äldre verifieringsavsnitt
+nedan är historiska checkpoints.
+
+- Återhämtning: separat process fick SIGKILL. Begäran blev utgången,
+  körningen okänd och kön pausad. Simulerat tappad sändningsbekräftelse
+  blockerade omsändning. App Server-frånkoppling och samtidiga körevisioner
+  testades separat.
+- Självutveckling: en syntetisk aktiv utvecklingstråd förberedde ett rent
+  Git-commit utan att stoppas. Ändrad kandidat och aktivt underhållslås
+  avvisades i isolerade prov. Aktivering sker separat.
+- Kö: ordning, redigering, paus, borttagning och uttrycklig fortsättning
+  finns. Automatisk leverans sker endast efter bekräftad avslutning medan
+  tjänsten lever vidare. Endast text stöds.
+- Inkorg: gemensam status och kvittering, filtrering och sidvisning.
+  Granskning kan öppna arbetskopians diff. Kontodialogen visar körningar,
+  modeller och kvot. Återautentisering kräver användarens nya inloggning.
+- Säkerhetsgranskning: autentiserade GUI-prober väntar på användaren.
+  Prober med automatiska protokollsvar använder isolerade syntetiska modeller.
+  Ett instabilt SIGKILL-prov rättades genom att hålla testprocessen vid liv
+  tills föräldern skickar signalen.
+
+### Kvar före huvudklient
+
+- En förlorad App Server-begäran kan inte återupplivas. Kontrollera historik
+  och återanslut manuellt innan nytt arbete startas.
+- Osäkra köposter kräver granskning. Bilagor kan inte köas och skickade
+  meddelanden kan inte redigeras säkert.
+- Kontohandoff mellan profiler och interaktiv återautentisering behöver
+  fortsatt verklig verifiering. Äldre Desktop-trådar förblir separata.
+- Full gemensam inkorg för externa trådar och aktivering från GUI saknas.
+  Aktivering görs från datorn med underhållslås.
+- Fortsätt avgränsad pilot tills verklig köleverans, återanslutning och
+  kontoflöden har verifierats i normal användning. Desktop och det äldre
+  kontosystemet behålls som reserv.

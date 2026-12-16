@@ -14,6 +14,7 @@ git -C "$source_dir" rev-parse HEAD > "$release/commit"
 git -C "$source_dir" status --porcelain > "$release/source-status"
 node --check "$release/bin/codex-client-daemon.js"
 node --check "$release/lib/codex-client-manager.js"
+node "$source_dir/bin/codex-client-release.js" configure "$base" "$source_dir"
 ln -s "$release" "$base/.staged.$$"
 mv -Tf "$base/.staged.$$" "$base/staged"
 trap - ERR

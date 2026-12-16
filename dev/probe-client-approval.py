@@ -58,6 +58,7 @@ try:
             f'base_url = "http://127.0.0.1:{server.server_port}/v1"\n'
             'wire_api = "responses"\nrequires_openai_auth = false\n')
         env = ['--setenv', 'HOME', tmp, '--setenv', 'CODEX_HOME', str(profile),
+               '--setenv', 'PROBE_MODEL_URL', f'http://127.0.0.1:{server.server_port}/v1',
                '--setenv', 'XDG_CONFIG_HOME', tmp + '/config', '--setenv', 'XDG_CACHE_HOME', tmp + '/cache',
                '--setenv', 'XDG_DATA_HOME', tmp + '/data', '--setenv', 'PATH', '/usr/local/bin:/usr/bin:/bin',
                '--setenv', 'PROBE_CODEX', shutil.which('codex')]

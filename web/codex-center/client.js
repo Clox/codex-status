@@ -76,8 +76,9 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   let overview = null, selected = null, epoch = null, sequence = 0, items = new Map(), active = false;
   let visibleItems = 300;
   let models = [], images = [], files = [], pollBusy = false, selectionVersion = 0, pending = [], threadFloor = 0, opening = false, submitting = false;
-  const accountInfo = new Map(), loginInfo = new Map(), groupOpen = new Map(), requestNodes = new Map();
-  let sideParts = null, accountDialog = null, threadSearch = '';
+  const accountInfo = new Map(), accountModels = new Map(), loginInfo = new Map(), groupOpen = new Map(), requestNodes = new Map();
+  let sideParts = null, accountDialog = null, inboxDialog = null, inboxPage = null, queueView = null, threadSearch = '';
+  let editingQueueId = null, queueEditText = '', queueLoading = 0, lastInboxRefresh = 0;
   const scrollPositions = new Map(), imageDrafts = new Map();
   const draftKey = t => t ? t.accountId + ':' + t.threadId : '';
   let draftDatabase;
@@ -146,7 +147,19 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   const send = el('button', 'Skicka', 'button'); send.type = 'submit';
   const interrupt = button('Avbryt', () => call(async () => { await rpc('interrupt', selected); }));
   const steer = button('Ge instruktion', () => submit(true));
-  controls.append(model, effort, mode, imageInput, send, steer, interrupt, continuePlan);
+  const enqueue = button('Köa till nästa körning', () => call(async () => {
+    if (!selected || !input.value.trim()) return;
+    if (images.length || files.length) throw Error('QUEUE_TEXT_ONLY');
+    const fields = selectedFields(), value = input.value;
+    await rpc('queue/update', { ...fields, operation:'add', revision:queueView?.revision ?? null,
+      text:value, model:model.value || null, effort:effort.value || null, mode:mode.value });
+    if (draftKey(selected) === draftKey(fields) && input.value === value) { input.value = ''; saveDraft(); }
+    await loadQueue();
+  }));
+  const queuePanel = el('details', null, 'client-queue');
+  const recoveryPanel = el('details', null, 'client-queue');
+  recoveryPanel.hidden = true;
+  controls.append(model, effort, mode, imageInput, send, steer, enqueue, interrupt, continuePlan);
   const previews = el('div', null, 'client-previews');
   function renderImages() {
     previews.replaceChildren();
@@ -179,7 +192,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     if (input.value && input.value !== draft.text && !confirm('Ersätt texten i meddelandefältet?')) return;
     input.value = draft.text; saveDraft();
   })));
-  composer.append(input, previews, controls, sharedDraft); main.append(toolbar, history, waits, composer);
+  composer.append(input, previews, controls, queuePanel, recoveryPanel, sharedDraft); main.append(toolbar, history, waits, composer);
   if (navigationHost) { navigationHost.append(side); shell.classList.add('client-integrated'); } else shell.append(side);
   shell.append(main); host.append(shell);
   const messages = {
@@ -197,6 +210,14 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     WORKTREE_PATH_CHANGED:'Arbetskopians sökväg har ändrats. Granska den innan du fortsätter.',
     MODE_UNAVAILABLE:'Arbetsläget stöds inte av den här Codex-versionen eller modellen.',
     INVALID_MODE:'Arbetsläget är ogiltigt.',
+    QUEUE_CONFLICT:'Kön ändrades på en annan enhet. Hämta den igen och kontrollera ändringen.',
+    QUEUE_TEXT_ONLY:'Kön stöder text. Skicka bilagor direkt eller som instruktion.',
+    QUEUE_REVIEW_REQUIRED:'En köpost är osäker. Kontrollera historiken innan du tar bort den.',
+    FILE_PATH_INVALID:'Sökvägen är inte tillåten. Ange en relativ sökväg i arbetskopian.',
+    FILE_NOT_TRACKED:'Filen måste vara spårad av Git.',
+    FILE_NOT_ALLOWED:'Filen kan inte visas som text.',
+    RELEASE_SOURCE_DIRTY:'Committa arbetskopians ändringar innan du förbereder en release.',
+    RELEASE_REVIEW_REQUIRED:'Kontrollera arbetskopians status innan du förbereder en release.',
     TURN_STATE_REQUIRES_REVIEW:'Codex rapporterar en aktiv körning. Kontrollera dess status innan du fortsätter.',
     TURN_STATE_UNKNOWN:'Körningens status kunde inte verifieras.',
     REQUEST_EXPIRED:'Begäran gäller inte längre. Kontrollera den aktuella körningen.'
@@ -255,6 +276,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     const status = overview?.status?.[selected.threadId], running = Boolean(overview?.turns?.[selected.threadId]);
     send.disabled = submitting || running || status === 'unknown';
     steer.disabled = submitting || !running || status === 'unknown';
+    enqueue.disabled = submitting || !queueView;
     interrupt.disabled = !running;
     mode.disabled = running || submitting;
     const thread = overview?.threads?.find(t => t.threadId === selected.threadId);
@@ -268,12 +290,186 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       Number.isFinite(total) ? total.toLocaleString('sv-SE') + ' kontexttoken' : '',
       usage?.modelContextWindow ? 'Fönster ' + usage.modelContextWindow.toLocaleString('sv-SE') : ''].filter(Boolean).join(' · ');
   }
+  const inboxLabels = { waiting:'Väntar på mig', result:'Nytt resultat', review:'Granskning',
+    problem:'Tekniskt problem', unknown:'Okänd status' };
+  const queueLabels = { queued:'Köad', paused:'Pausad', sending:'Skickar', sent:'Skickad', uncertain:'Osäker' };
+  async function loadInbox() {
+    inboxPage = await rpc('inbox/list');
+    lastInboxRefresh = Date.now();
+    renderSide();
+    if (inboxDialog?.refresh) void call(() => inboxDialog.refresh());
+  }
+  async function loadQueue() {
+    const version = ++queueLoading, fields = selectedFields();
+    if (!fields.threadId) { queueView = null; renderQueue(); return; }
+    const result = await rpc('queue/read', fields);
+    if (version !== queueLoading || draftKey(selected) !== draftKey(fields)) return;
+    queueView = result; renderQueue(); updateContext();
+    const records = await rpc('recovery/list', fields);
+    if (version !== queueLoading || draftKey(selected) !== draftKey(fields)) return;
+    recoveryPanel.replaceChildren(el('summary', 'Tidigare begäranden · ' + records.length));
+    recoveryPanel.hidden = !records.length;
+    for (const record of records) {
+      const row = el('div', null, 'client-queue-row');
+      row.append(el('small', record.state === 'uncertain' ? 'Svar osäkert' : 'Begäran utgången'),
+        el('p', record.summary), el('small', 'Begäran kan inte besvaras igen. Kontrollera historiken.'));
+      for (const q of record.questions || []) row.append(el('p', q.question));
+      recoveryPanel.append(row);
+    }
+  }
+  async function changeQueue(operation, extra = {}) {
+    const fields = selectedFields();
+    try { await rpc('queue/update', { ...fields, operation, revision:queueView?.revision ?? null, ...extra }); }
+    finally { await loadQueue(); }
+  }
+  function renderQueue() {
+    const entries = (queueView?.items || []).filter(i => i.state !== 'sent');
+    queuePanel.replaceChildren(el('summary', 'Meddelandekö · ' + entries.length));
+    if (!entries.length) queuePanel.append(el('small', 'Köa text från meddelandefältet för nästa körning.'));
+    for (const item of entries) {
+      const row = el('div', null, 'client-queue-row');
+      row.append(el('small', queueLabels[item.state] || item.state));
+      if (editingQueueId === item.id) {
+        const editor = el('textarea'); editor.value = queueEditText; editor.oninput = () => { queueEditText = editor.value; };
+        row.append(editor, button('Spara ändring', () => call(async () => {
+          await changeQueue('edit', { itemId:item.id, text:queueEditText }); editingQueueId = null; renderQueue();
+        })), button('Avbryt redigering', () => { editingQueueId = null; renderQueue(); }));
+      } else {
+        row.append(el('p', item.text));
+        if (['queued','paused'].includes(item.state)) row.append(
+          button('Redigera', () => { editingQueueId = item.id; queueEditText = item.text; renderQueue(); }),
+          button('Flytta upp', () => call(() => changeQueue('move', { itemId:item.id, direction:'up' }))),
+          button('Flytta ned', () => call(() => changeQueue('move', { itemId:item.id, direction:'down' }))));
+        if (item.state !== 'sending') row.append(button('Ta bort', () => call(async () => {
+          if (item.state === 'uncertain' && !confirm('Kontrollera historiken först. Ta bort den osäkra köposten?')) return;
+          await changeQueue('delete', { itemId:item.id });
+        })));
+      }
+      queuePanel.append(row);
+    }
+    if (entries.length) {
+      if (entries.some(i => i.state === 'queued'))
+        queuePanel.append(button('Pausa kön', () => call(() => changeQueue('pause'))));
+      const run = button('Skicka nästa och fortsätt kön', () => call(async () => {
+        try { await rpc('queue/run', { ...selectedFields(), revision:queueView.revision }); }
+        finally { await loadQueue(); }
+      }));
+      run.disabled = Boolean(overview?.turns?.[selected?.threadId]) ||
+        overview?.status?.[selected?.threadId] === 'unknown' || entries[0].state === 'uncertain' || entries[0].state === 'sending';
+      queuePanel.append(run);
+    }
+  }
+  async function openInboxTarget(item) {
+    inboxDialog?.close();
+    const t = item.target;
+    if (t.threadId) return openThread(overview?.threads.find(x => x.threadId === t.threadId) || t);
+    if (t.taskId) { location.hash = 'tasks?item=' + encodeURIComponent(t.taskId); return; }
+    if (t.worktreeId) { location.hash = 'worktrees?item=' + encodeURIComponent(t.worktreeId); return; }
+    if (t.accountId) showAccounts();
+  }
+  function showInbox() {
+    if (inboxDialog?.isConnected) return;
+    const dialog = el('dialog', null, 'client-dialog'); inboxDialog = dialog;
+    const head = el('div', null, 'client-dialog-head');
+    head.append(el('h2', 'Gemensam inkorg'), button('Stäng', () => dialog.close()));
+    const search = el('input'); search.placeholder = 'Sök i inkorgen';
+    const category = select('Typ av uppmärksamhet'); option(category, '', 'Alla typer');
+    for (const [value, label] of Object.entries(inboxLabels)) option(category, value, label);
+    const archived = el('input'); archived.type = 'checkbox';
+    const label = el('label', 'Visa kvitterade '); label.append(archived);
+    const rows = el('div', null, 'client-account-list'); let cursor = null, generation = 0;
+    async function load(append = false) {
+      const version = ++generation;
+      const page = await rpc('inbox/list', { query:search.value, category:category.value,
+        includeAcknowledged:archived.checked, after:append ? cursor : null });
+      if (version !== generation || !dialog.isConnected) return;
+      if (!append) rows.replaceChildren();
+      cursor = page.next;
+      for (const item of page.items) {
+        const row = el('div', null, 'client-account-card');
+        row.append(el('small', inboxLabels[item.category]), el('p', item.title),
+          button('Öppna', () => call(() => openInboxTarget(item))));
+        if (item.target.worktreeId) row.append(button('Granska diff', () => call(() => showDiff(item.target.worktreeId))));
+        if (!item.actionable) row.append(button(item.acknowledged ? 'Markera oläst' : 'Kvittera', () => call(async () => {
+          await rpc('inbox/ack', { key:item.key, enabled:!item.acknowledged });
+          await load(); await loadInbox();
+        })));
+        rows.append(row);
+      }
+      if (!page.items.length && !append) rows.append(el('p', 'Inga poster matchar.'));
+      more.hidden = !cursor;
+    }
+    const more = button('Visa fler', () => call(() => load(true)));
+    search.onchange = category.onchange = archived.onchange = () => void call(() => load());
+    dialog.refresh = () => load();
+    dialog.append(head, search, category, label, rows, more); document.body.append(dialog);
+    dialog.onclose = () => { dialog.remove(); inboxDialog = null; };
+    dialog.showModal(); void call(() => load());
+  }
+  function showReleases() {
+    const dialog = el('dialog', null, 'client-dialog');
+    const head = el('div', null, 'client-dialog-head');
+    head.append(el('h2', 'Förberedda DEV-releaser'), button('Stäng', () => dialog.close()));
+    const rows = el('div', null, 'client-account-list');
+    dialog.append(head, el('p', 'Aktivering görs på datorn när klienten är i vila. Föregående release sparas för rollback.'), rows);
+    document.body.append(dialog); dialog.onclose = () => dialog.remove(); dialog.showModal();
+    void call(async () => {
+      const candidates = await rpc('release/list');
+      if (!candidates.length) rows.append(el('p', 'Inga förberedda kandidater.'));
+      for (const candidate of candidates) {
+        const row = el('div', null, 'client-account-card');
+        const command = '~/.local/share/codex-status-dev/bin/codex-status-dev activate-pending ' + candidate.id;
+        row.append(el('strong', candidate.id), el('p', candidate.commit.slice(0, 12)),
+          el('small', { active:'Aktiv', rollback:'Återställningsversion', prepared:'Väntar på aktivering' }[candidate.status] || ''));
+        if (candidate.status === 'prepared') row.append(el('code', command),
+          button('Kopiera kommando', () => call(() => navigator.clipboard.writeText(command))));
+        rows.append(row);
+      }
+    });
+  }
+  function showProjectFile() {
+    const fields = selectedFields(), dialog = el('dialog', null, 'client-dialog');
+    const head = el('div', null, 'client-dialog-head');
+    head.append(el('h2', 'Visa lokal projektfil'), button('Stäng', () => dialog.close()));
+    const inputPath = el('input'); inputPath.placeholder = 'Relativ sökväg i arbetskopian';
+    const preview = el('pre'), attach = button('Bifoga som text', () => call(async () => {
+      if (!file || draftKey(selected) !== draftKey(fields)) return;
+      if (files.length >= 4) throw Error('TOO_MANY_FILES');
+      files.push(file); renderImages(); saveImages(); saveDraft(); dialog.close();
+    }));
+    let file = null; attach.disabled = true;
+    const read = button('Visa fil', () => call(async () => {
+      file = null; attach.disabled = true;
+      const result = await rpc('file/read', { ...fields, path:inputPath.value });
+      if (draftKey(selected) !== draftKey(fields)) return;
+      file = result; preview.textContent = file.text; attach.disabled = false;
+    }));
+    inputPath.oninput = () => { file = null; attach.disabled = true; preview.textContent = ''; };
+    dialog.append(head, el('p', 'Endast spårade textfiler inom arbetskopian kan visas.'), inputPath, read, preview, attach);
+    document.body.append(dialog); dialog.onclose = () => dialog.remove(); dialog.showModal();
+  }
+  async function showDiff(worktreeId) {
+    const result = await rpc('worktree/diff', { worktreeId });
+    const dialog = el('dialog', null, 'client-dialog');
+    const head = el('div', null, 'client-dialog-head');
+    head.append(el('h2', 'Granska arbetskopia'), button('Stäng', () => dialog.close()));
+    dialog.append(head, el('p', 'Jämfört med ' + result.base), el('pre', result.status || 'Ren arbetskopia'),
+      el('pre', result.diff || 'Ingen spårad skillnad.'));
+    document.body.append(dialog); dialog.onclose = () => dialog.remove(); dialog.showModal();
+  }
   async function refresh() {
-    overview = await rpc('overview'); renderSide(); renderWaits(overview.pending || []); updateContext();
+    overview = await rpc('overview');
+    await Promise.all([loadInbox(), loadQueue()]);
+    renderSide(); renderWaits(overview.pending || []); updateContext();
   }
   async function checkAccount(accountId) {
     const r = await rpc('account', { accountId });
-    accountInfo.set(accountId, r); return r;
+    accountInfo.set(accountId, r);
+    if (r.account) {
+      const models = await rpc('models', { accountId }).catch(() => null);
+      if (models) accountModels.set(accountId, models.data || []);
+    } else accountModels.delete(accountId);
+    return r;
   }
   function showAccounts() {
     if (accountDialog?.isConnected) { accountDialog.showModal(); return; }
@@ -315,6 +511,12 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       const reset = window.resetsAt ? new Intl.DateTimeFormat('sv-SE', { dateStyle:'short', timeStyle:'short' }).format(new Date(window.resetsAt * 1000)) : null;
       return label + ': ' + left + ' % kvar' + (reset ? ' · återställs ' + reset : '');
     }
+    async function startLogin(accountId) {
+      const r = await rpc('login', { accountId });
+      const url = safeLink(r.verificationUrl);
+      if (!url || !url.startsWith('https://')) throw Error('LOGIN_URL_INVALID');
+      loginInfo.set(accountId, { code:r.userCode, url }); renderAccounts();
+    }
     function renderAccounts() {
       if (!dialog.isConnected) return;
       rows.replaceChildren();
@@ -335,10 +537,17 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         })));
         if (info?.account) {
           if (info.account.email) row.append(el('p', info.account.email, 'client-muted'));
+          row.append(el('small', (a.running || 0) + ' pågående körningar'));
+          const names = (accountModels.get(a.id) || []).filter(m => !m.hidden).map(m => m.displayName || m.model);
+          if (names.length) row.append(el('p', 'Modeller · ' + names.join(', '), 'client-muted'));
           const limits = info.limits?.rateLimits;
           for (const line of [quotaText(limits?.primary, 'Första perioden'), quotaText(limits?.secondary, 'Andra perioden')])
             if (line) row.append(el('p', line, 'client-quota'));
-          row.append(button('Logga ut', () => call(async () => {
+          row.append(button('Återautentisera', () => call(async () => {
+            if (!confirm('Logga ut denna profil och starta en ny inloggning? Pågående körningar måste vara avslutade.')) return;
+            await rpc('logout', { accountId:a.id });
+            accountInfo.delete(a.id); await startLogin(a.id);
+          })), button('Logga ut', () => call(async () => {
             if (!confirm('Logga ut? Konversationerna finns kvar och kan öppnas när du loggar in på samma konto igen.')) return;
             await rpc('logout', { accountId: a.id }); loginInfo.delete(a.id);
             await checkAccount(a.id); await refresh(); renderAccounts();
@@ -355,12 +564,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         } else if (info?.error) {
           row.append(button('Försök igen', () => call(async () => { await checkAccount(a.id); renderAccounts(); })));
         } else if (info) {
-          row.append(button('Logga in', () => call(async () => {
-            const r = await rpc('login', { accountId: a.id });
-            const url = safeLink(r.verificationUrl);
-            if (!url || !url.startsWith('https://')) throw Error('LOGIN_URL_INVALID');
-            loginInfo.set(a.id, { code: r.userCode, url }); renderAccounts();
-          })));
+          row.append(button('Logga in', () => call(() => startLogin(a.id))));
         }
         rows.append(row);
       }
@@ -368,7 +572,11 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     dialog.renderAccounts = renderAccounts;
     dialog.append(head, intro, rows, form, choiceLabel);
     document.body.append(dialog);
-    dialog.onclose = () => { dialog.remove(); accountDialog = null; };
+    const timer = setInterval(() => {
+      void Promise.all((overview?.accounts || []).map(a => checkAccount(a.id)
+        .catch(() => accountInfo.set(a.id, { error:true })))).then(renderAccounts);
+    }, 60000);
+    dialog.onclose = () => { clearInterval(timer); dialog.remove(); accountDialog = null; };
     dialog.showModal(); renderAccounts();
     void call(async () => {
       await Promise.all((overview?.accounts || []).map(a => checkAccount(a.id).catch(() => accountInfo.set(a.id, { error: true }))));
@@ -381,30 +589,17 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       const search = el('input'); search.placeholder = 'Sök konversationer'; search.value = threadSearch;
       const list = el('div', null, 'client-thread-list');
       const inbox = el('div', null, 'client-inbox');
-      side.append(inbox, search, list, button('Arbetskö', () => { location.hash = 'queue'; }), button('Hantera konton', showAccounts));
+      side.append(inbox, search, list, button('Arbetskö', () => { location.hash = 'queue'; }),
+        button('Hantera konton', showAccounts), button('DEV-releaser', showReleases));
       sideParts = { search, list, inbox };
       search.oninput = () => { threadSearch = search.value; renderSide(); };
     }
     const { search, list, inbox } = sideParts;
     inbox.replaceChildren(el('strong', 'Inkorg'));
-    const entries = [];
-    for (const t of overview?.threads || []) {
-      const status = overview.status?.[t.threadId];
-      const kind = ['waiting-input','waiting-approval'].includes(status) ? 'Väntar på mig' :
-        ['failed','interrupted'].includes(status) ? 'Tekniskt problem' : status === 'unknown' ? 'Okänd status' :
-        t.completedAt > (t.readAt || 0) ? 'Nytt resultat' : null;
-      if (kind && !t.archived) entries.push({ t, kind });
-    }
-    const reviews = (data()?.tasks || []).filter(t => t.status === 'review');
-    const treeReviews = (data()?.reservations || []).filter(r => r.status === 'needs-review' && !reviews.some(t => t.id === r.taskId));
-    inbox.append(el('small', (entries.length + reviews.length + treeReviews.length) + ' uppmärksamhetsbehov'));
-    for (const {t, kind} of entries) inbox.append(button(kind + ' · ' + (t.title || t.threadId.slice(0, 8)), () => call(() => openThread(t))));
-    for (const t of reviews) inbox.append(button('Kräver granskning · ' + t.title, () => {
-      location.hash = 'tasks?item=' + encodeURIComponent(t.id);
-    }));
-    for (const r of treeReviews) inbox.append(button('Granska arbetskopia · ' + (r.worktreeId || r.id), () => {
-      location.hash = 'worktrees?item=' + encodeURIComponent(r.worktreeId);
-    }));
+    inbox.append(el('small', (inboxPage?.unread || 0) + ' uppmärksamhetsbehov'));
+    for (const item of (inboxPage?.items || []).slice(0, 5))
+      inbox.append(button(inboxLabels[item.category] + ' · ' + item.title, () => call(() => openInboxTarget(item))));
+    inbox.append(button('Visa inkorg', showInbox));
     list.replaceChildren();
     const groups = new Map();
     for (const t of overview?.threads || []) {
@@ -451,7 +646,8 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     document.dispatchEvent(new Event('codex-navigation-selected'));
     saveDraft();
     toolbar.replaceChildren(); history.replaceChildren(); waits.replaceChildren(); requestNodes.clear();
-    ++selectionVersion; opening = false; selected = null; active = false; items.clear(); composer.hidden = true;
+    ++selectionVersion; ++queueLoading; queueView = null; editingQueueId = null;
+    opening = false; selected = null; active = false; items.clear(); composer.hidden = true;
     const form = el('form', null, 'client-new');
     const heading = el('h2', 'Ny konversation');
     const intro = el('p', 'Välj projekt och beskriv vad Codex ska göra.', 'client-muted');
@@ -543,6 +739,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     saveDraft();
     controls.prepend(model, effort, mode);
     const version = ++selectionVersion;
+    queueView = null; editingQueueId = null; ++queueLoading;
     selected = t; visibleItems = 300; restoreDraft(t, version);
     try { localStorage.setItem('codex-client-selected', JSON.stringify({ accountId: t.accountId, threadId: t.threadId })); } catch {}
      items = new Map(); composer.hidden = false; opening = true;
@@ -554,6 +751,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     for (const item of snapshot.live?.[t.threadId] || []) putItem(item);
     threadFloor = snapshot.sequence; opening = false;
     await rpc('mark-read', { accountId: t.accountId, threadId: t.threadId });
+    await Promise.all([loadQueue(), loadInbox()]);
     const recorded = overview?.threads.find(x => x.threadId === t.threadId);
     if (recorded) recorded.readAt = Date.now();
     active = Boolean(overview?.turns?.[t.threadId]);
@@ -583,6 +781,11 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       }),
       recoverButton,
       compactButton,
+      button('Visa lokal fil', showProjectFile),
+      ...(meta.worktreeId ? [button('Granska diff', () => call(() => showDiff(meta.worktreeId)))] : []),
+      button('Markera oläst', () => call(async () => {
+        await rpc('mark-read', { ...selectedFields(), read:false }); await refresh();
+      })),
       button('Förgrena', () => call(async () => {
         const f = await rpc('fork', selectedFields()); await refresh();
         await openThread({ threadId: f.thread.id, accountId: t.accountId });
@@ -596,6 +799,15 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         await rpc('archive', selectedFields()); selected = null; composer.hidden = true;
         toolbar.replaceChildren(); history.replaceChildren(); await refresh();
       })));
+    if (meta.writable) void call(async () => {
+      const check = await rpc('release/check', { accountId:t.accountId, threadId:t.threadId });
+      if (!check.eligible || version !== selectionVersion) return;
+      toolbar.append(button('Förbered DEV', () => call(async () => {
+        if (!confirm('Förbered en DEV-release från arbetskopians committade HEAD?')) return;
+        const candidate = await rpc('release/prepare', { accountId:t.accountId, threadId:t.threadId });
+        notice('Förberedd ' + candidate.id + '. Öppna DEV-releaser för aktivering.');
+      })));
+    });
     updateContext(); renderHistory(); history.scrollTop = savedScroll(t) ?? history.scrollHeight;
     renderSide(); renderWaits(overview?.pending || []); await loadModels(t.accountId);
     if (version === selectionVersion) restoreSettings(t);
@@ -765,7 +977,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
             renderSide(); await loadModels(accountChoice());
           });
         }
-        if (e.method === 'client/request' || e.method === 'client/disconnected' || e.method === 'serverRequest/resolved' ||
+        if (e.method.startsWith('client/') || e.method === 'serverRequest/resolved' ||
             e.method === 'turn/started' || e.method === 'turn/completed' || e.method.startsWith('account/')) refreshNeeded = true;
         if (opening || e.sequence <= threadFloor || !selected || p.threadId !== selected.threadId || e.accountId !== selected.accountId) continue;
         if ((e.method === 'item/started' || e.method === 'item/completed') && p.item) { putItem(p.item); changed = true; }
@@ -787,6 +999,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       }
       if (changed) renderHistory();
       if (refreshNeeded) await refresh();
+      else if (Date.now() - lastInboxRefresh > 15000) await loadInbox();
     } catch { /* Retry on the next poll. */ }
     finally { pollBusy = false; }
   }

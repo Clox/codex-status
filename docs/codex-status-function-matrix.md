@@ -64,7 +64,7 @@ Systemd-status visas under Inställningar → Diagnostik. De befintliga tjänste
 | Inkorg | Väntan, resultat, fel och okänd status för klientens trådar | Granskningsuppgifter och arbetskopior länkas till kontrollcentret. Äldre externa trådar kräver vidare integration |
 | Utkast och bilder | Lokala trådvisa utkast, delad text med revisionskontroll, förhandsvisning, inklistring och släpp | Utkast överlever inte nödvändigtvis en ny webbläsarsession |
 | Konton | Separata profiler och tidigare autentiserade tester | Experimentella sessioner används inte; överföring ej verifierad |
-| Kö och redigering | Ej aktiverat | Säker protokollsemantik behöver verifieras |
+| Kö och redigering | Beständig textkö med revisioner, paus och ordning | Redigering av skickade meddelanden och köade bilagor saknas |
 | Självutveckling | Separata worktrees och reservationer, DEV-release och rollback | Aktivering kräver att inga DEV-körningar påverkas |
 
 ## Mobil klient
@@ -76,3 +76,13 @@ Systemd-status visas under Inställningar → Diagnostik. De befintliga tjänste
 | Privat åtkomst | Loopback-gateway med parkoppling, HTTPS-origin och sessionsskydd |
 | Bilder och textfiler | Begränsade format och storlekar, lokala utkast |
 | Tailscale | Privat Serve på 8447 verifierad över HTTPS, användaren har även provat fysisk mobil |
+
+## Återhämtning och release
+
+| Område | Tillgängligt | Begränsning |
+|---|---|---|
+| Återhämtning | Journal, okänd status, pausad kö, inget återspelat godkännande | Förlorade protokollbegäranden måste granskas manuellt |
+| Inkorg | Delad kvittering, läststatus, filter och sidvisning | Äldre externa trådar finns i kontrollcentret |
+| Självutveckling | Förbered committat HEAD från reserverad arbetskopia | Aktivering kräver separat kommando och ledig klient |
+| Filer och granskning | Spårad textfil, diff mot basgren, arbetskopiestatus | Storleksgränser och spärrade känsliga filformat |
+| Konton | Återautentisering med uttrycklig utloggning, modell- och kvotvisning | Ny interaktiv inloggning behöver verkligt prov |

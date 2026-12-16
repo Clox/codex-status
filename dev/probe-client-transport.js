@@ -3,7 +3,7 @@
 const assert = require('node:assert/strict');
 const { AppServer } = require('../lib/codex-app-server');
 const binary = process.env.PROBE_CODEX;
-const env = { ...process.env };
+const env = require('./synthetic-probe-guard').syntheticEnvironment();
 const cwd = process.cwd();
 const isolation = process.env.PROBE_ISOLATED ? { home: env.HOME, accountsDir: require('node:path').dirname(env.HOME) } : null;
 async function connect() {

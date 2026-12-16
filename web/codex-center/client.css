@@ -58,6 +58,13 @@
 .client-previews{display:flex;gap:8px;flex-wrap:wrap}
 .client-previews span{display:grid;gap:4px;justify-items:center}
 .client-previews img{height:56px;object-fit:contain}
+.client-queue{border:1px solid #78849355;border-radius:8px;padding:8px;margin:8px 0}
+.client-queue[hidden]{display:none}
+.client-queue summary{cursor:pointer;font-weight:600}
+.client-queue-row{border-top:1px solid #78849345;padding:8px 0;overflow-wrap:anywhere}
+.client-queue-row p{white-space:pre-wrap;margin:5px 0}
+.client-queue-row .button{margin:3px}
+.client-dialog pre{max-height:45vh;overflow:auto;white-space:pre}
 .client-request label{display:grid;gap:5px;margin:10px 0}
 .client-layout.client-integrated{grid-template-columns:minmax(0,1fr)}
 #client-navigation .client-side{border:0;padding:12px 0;min-height:0;gap:8px;background:transparent}
