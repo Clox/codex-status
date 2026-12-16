@@ -115,3 +115,30 @@ under `@loongphy/codex-auth`. Kontoväxlingskärnan använder det via
    Avinstallation kräver ett separat beslut.
 
 Inga enheter, timers eller paket ändrades i inventeringen.
+
+## Autentiserad pilot och rättning 2026-12-16
+
+Den godkända releasen `release.gWZNSAmJ` aktiverades med föregående
+`release.ftMGsQp5` bevarad. Ett avgränsat autentiserat GUI-prov genomfördes.
+Tråden slutfördes, men verktygen kunde inte starta och testkoden förblev
+oförändrad. De två godkännandefrågorna hann försvinna innan svaren kunde
+tillämpas. Inga svar återspelades.
+
+Felet återskapades utan modellkvot med installerad App Server och en lokal
+syntetisk modell. En minimal /dev-miljö i den isolerade namnrymden rättade
+processstarten. Kontoseparationen verifierades igen. Godkännandevyn visar
+nu även orsak och arbetskatalog när de finns. Okända typer av
+kommandogodkännanden kan endast nekas.
+
+Efter rättningen gav regressionen 505 godkända, 1 överhoppat och 0 fel.
+Windows-provet kräver Windows. Desktop och mobil via lokal HTTPS testades i
+Chrome med syntetiska händelser. Transport, samtidiga syntetiska profiler,
+godkännande och avbrott verifierades med installerad App Server.
+`node dev/probe-client-sandbox.js` verifierade kommandostart med den
+korrigerade isoleringen och syntetisk modell. Ett nytt autentiserat
+utvecklingsprov kräver separat godkännande.
+
+Tailscale Serve är konfigurerad privat på port 8447 för DEV-gatewayen.
+HTTPS, parkoppling, delad översikt och avvisning av obehöriga anrop och
+främmande ursprung verifierades lokalt. En fysisk mobil har ännu inte provats.
+Användaren kan hämta parkopplingsnyckeln lokalt med `codex-status-dev mobile-code`.

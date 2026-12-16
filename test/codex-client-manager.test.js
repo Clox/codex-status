@@ -103,7 +103,7 @@ test('mount namespace hides other client and legacy credentials', t => {
   const legacy = path.join(root, 'legacy.json'); fs.writeFileSync(legacy, 'synthetic');
   const { isolatedLaunch } = require('../lib/codex-app-server');
   const launch = isolatedLaunch('/bin/sh', ['-c',
-    'test -f "$1/a/marker" && test ! -e "$1/b/marker" && test ! -s "$2"', 'sh', accountsDir, legacy],
+    'test -c /dev/null && test -w /dev/null && test -f "$1/a/marker" && test ! -e "$1/b/marker" && test ! -s "$2"', 'sh', accountsDir, legacy],
     { accountsDir, home, legacyPaths: [legacy] });
   const result = require('node:child_process').spawnSync(launch.binary, launch.args);
   assert.equal(result.status, 0);
@@ -271,4 +271,19 @@ test('text attachments are bounded and passed as data', async t => {
   assert.match(input[0].text,/example.txt/);
   m.turns.clear();
   await assert.rejects(m.dispatch({action:'send',...fields,files:[{name:'../secret',text:'x'}],requestId:'two'}),/INVALID_FILES/);
+});
+
+test('unsupported network or terminal approvals cannot be accepted', async t => {
+  const {manager:m,servers}=fixture(t);
+  const a=await m.dispatch({action:'register',name:'A'});
+  const r=await m.dispatch({action:'start',accountId:a.id,projectId:'test',requestId:'start'});
+  await m.dispatch({action:'send',accountId:a.id,threadId:r.thread.id,text:'test',requestId:'send'});
+  const s=servers[0], turnId=m.turns.get(r.thread.id);
+  s.emit('request',{id:55,method:'item/commandExecution/requestApproval',params:{
+    threadId:r.thread.id,turnId,kind:'writeStdin'}});
+  const key=(await m.dispatch({action:'overview'})).pending[0].key;
+  await assert.rejects(m.dispatch({action:'respond',key,decision:'accept'}),/UNSUPPORTED_APPROVAL_KIND/);
+  assert.equal(s.response,undefined);
+  await m.dispatch({action:'respond',key,decision:'decline'});
+  assert.equal(s.response.result.decision,'decline');
 });

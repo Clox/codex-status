@@ -586,8 +586,13 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
           await refresh();
         })));
       } else {
-        box.append(el('pre', p.command || p.reason || JSON.stringify(p.changes || {}, null, 2)));
-        for (const [label, decision] of [['Godkänn', 'accept'], ['Neka', 'decline']])
+        if (p.reason) box.append(el('p', p.reason));
+        if (p.cwd) box.append(el('small', 'Arbetskatalog: ' + p.cwd));
+        box.append(el('pre', p.command || JSON.stringify(p.changes || p.networkApprovalContext || {}, null, 2)));
+        const supported = p.method !== 'item/commandExecution/requestApproval' ||
+          ((!p.kind || p.kind === 'command') && !p.networkApprovalContext);
+        if (!supported) box.append(el('p', 'Den här typen av godkännande stöds ännu inte.'));
+        for (const [label, decision] of (supported ? [['Godkänn en gång', 'accept'], ['Neka', 'decline']] : [['Neka', 'decline']]))
           box.append(button(label, () => call(async () => { await rpc('respond', { key: p.key, decision }); await refresh(); })));
       }
       requestNodes.set(p.key, box); waits.append(box);
