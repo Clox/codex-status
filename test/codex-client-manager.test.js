@@ -151,3 +151,15 @@ test('automatic selection uses verified availability and never rotates an assign
   await assert.rejects(m.dispatch({ action: 'start', projectId: 'test', requestId: 'auto2', model: 'missing' }),
     /ACCOUNT_SELECTION_REQUIRED/);
 });
+
+test('user messages do not imply tool activity', async t => {
+  const { manager: m, servers } = fixture(t);
+  const a = await m.dispatch({ action: 'register', name: 'A' });
+  await m.server(a.id);
+  const s = servers[0];
+  s.emit('notification', { method: 'turn/started', params: { threadId: 'thread', turn: { id: 'turn' } } });
+  s.emit('notification', { method: 'item/started', params: { threadId: 'thread', item: { id: 'user', type: 'userMessage' } } });
+  assert.equal(m.status.get('thread'), 'running');
+  s.emit('notification', { method: 'item/started', params: { threadId: 'thread', item: { id: 'cmd', type: 'commandExecution' } } });
+  assert.equal(m.status.get('thread'), 'tool');
+});
