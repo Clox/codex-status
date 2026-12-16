@@ -240,3 +240,20 @@ Vid behov kan föregående release återställas med samma kommando och
 argumentet `rollback` när klienten är i vila. Starta sedan med `open`.
 Privat mobilåtkomst startas med användartjänsten
 `codex-status-dev-mobile.service` och befintlig Tailscale Serve.
+
+## Aktiverad DEV 2026-12-16
+
+Release `release.EPqdM7xu` byggdes från `30fa649029cdf7710877210697b8993df897c622` på
+`codex/status-primary-client`. Föregående release `release.DCJOtHL6` finns kvar
+som rollback. Aktivering passerade underhållslåset. DEV-klient, webb och
+mobilgateway startades igen. Ordinarie arbetskopia lämnades orörd.
+
+Senaste regressionen gav 509 godkända, 1 Windows-prov överhoppat och 0 fel.
+Chrome på desktop och mobil verifierade projektfästen och öppning av
+granskningsuppgift med syntetiska data. Tailscale-provet fick först en
+webbläsartimeout och passerade vid omkörning. Provets egen parkoppling
+återkallades. Timeoutdiagnostik har förbättrats i provskriptet.
+
+Rekommendation vid denna checkpoint är avgränsad pilotdrift. Kontobunden
+historik, osäkra körningstillstånd, väntande frågor vid tjänstekrasch och
+ännu ej verifierad kö- och redigeringssemantik begränsar en bred övergång.

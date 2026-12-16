@@ -54,7 +54,8 @@ async function main() {
       if (await evaluate(expression).catch(() => false)) return;
       await sleep(100);
     }
-    throw Error('BROWSER_TIMEOUT');
+    const page = await evaluate("location.pathname + ' ' + document.title + ' ' + (document.body?.innerText || '').slice(0, 180)").catch(() => 'unavailable');
+    throw Error('BROWSER_TIMEOUT ' + expression + ' ' + page);
   };
   await cdp('Emulation.setDeviceMetricsOverride', { width: 390, height: 844, deviceScaleFactor: 3, mobile: true });
   const code = issued.code.replace('-', '');
