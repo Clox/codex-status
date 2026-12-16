@@ -10,22 +10,22 @@ Reservationen behålls för granskning. Git-loggen visar exakta checkpoints.
 
 | Etapp | Läget | Verifiering och återstående arbete |
 |---|---|---|
-| 1 Övergång | Klar | Återanvändbar instruktion i [desktop-retirement-prompt.md](desktop-retirement-prompt.md). Ingen migrering. |
-| 2 Samtal | Delvis | Start, läsning, strömning, resume, fork, namn, arkiv, modell och nivå finns. Delade textutkast kan sparas och hämtas uttryckligen. Kö och redigering av skickade meddelanden saknar verifierad säker semantik. |
-| 3 Frågor | Delvis | Fritext, alternativ, egna svar och godkänn/nekande finns. GUI testat med syntetiska händelser. Planläge och fler godkännandetyper kräver versionsbundet stöd. |
-| 4 Inkorg | Delvis | Klientens väntande frågor, resultat och fel visas. Uppgiftsgranskning och äldre externa trådar finns i kontrollcentret. Gemensam kvittering mellan alla källor återstår. |
-| 5 Gränssnitt | Delvis | Konversationsnavigering i huvudpanelen, projektgrupper, sökning, fästen och mobilmeny. Fullständiga projektfästen och integrerad arbetskö återstår. |
-| 6 Aktivitet | Delvis | Markdown, kod, bilder, textfiler, kommandoutdata, diff och plan från protokollhändelser. Binärfiler utöver bilder och säkra lokala filöppningar återstår. |
-| 7 Konton | Delvis | Separata profiler, inloggning, utloggning, namn, kvot, modeller och val. Tidigare fyra autentiserade profiler verifierade. Ny interaktiv inloggning ej testad denna omgång. |
-| 8 Kontobunden historik | Klar enligt vald begränsning | Trådar stannar i samma profil. Experimentella sessioner används inte. Säker överföring mellan konton ej verifierad. |
-| 9 Äldre system | Delvis | Befintlig matris och arkitektur beskriver ersättningar. Lokala timers och tjänster inventerade. Beroenden för kvarvarande Desktop-trådar behöver granskas före avveckling. Äldre system bevaras. |
-| 10 Samordning | Delvis | Skrivande tråd kräver verifierad reservation. Ny worktree utgår från konfigurerad utvecklingsgren eller uttryckligt vald bas. Reservationen är samordning och ingen teknisk skrivspärr för externa processer. |
-| 11 Återhämtning | Delvis | GUI återansluter, okända tillstånd spärrar omsändning. Tjänstekrasch förlorar väntande frågor och kräver granskning. Utkast sparas lokalt per webbläsare. |
-| 12 Praktiska tester | Delvis | Installerad App Server testad mot lokal syntetisk modell. Chrome testad med syntetiska frågor, nekande, styrning, avbrott och omladdning. Autentiserat GUI-prov slutfört med kodändring och godkänt isolerat test. Fysisk mobil återstår. |
-| 13 Självutveckling | Delvis | Uppgift och reservation registrerade. Separat staging och underhållslås för aktivering och rollback. Underhållslåset aktiverat och använt för DEV-uppdatering. Självuppdatering under egen aktiv körning spärras. |
+| 1 Övergång | Klar | Återanvändbar instruktion i [desktop-retirement-prompt.md](desktop-retirement-prompt.md). Desktop och äldre kontosystem bevaras. |
+| 2 Samtal | Delvis | Start, historik, strömning, resume, fork, namn, arkiv, modell, nivå och delade textutkast. Kö och redigering av skickade meddelanden saknar verifierad säker semantik. |
+| 3 Frågor | Delvis | Fritext, alternativ och godkänn/nekande finns. Installerad App Server levererar frågor med versionsbundet frågestöd aktiverat. Verkligt kommandogodkännande observerat. Planläge och fler godkännandetyper återstår. |
+| 4 Inkorg | Delvis | Väntande frågor, godkännanden, resultat och fel visas. Uppgiftsgranskning och äldre externa trådar finns i kontrollcentret. Gemensam kvittering mellan alla källor återstår. |
+| 5 Gränssnitt | Delvis | Konversationsnavigering, projektgrupper, sökning, fästen, mobilmeny och PWA. Fullständiga projektfästen och integrerad arbetskö återstår. |
+| 6 Aktivitet | Delvis | Markdown, kod, bilder, textfiler, kommandoutdata, diff och plan från protokollhändelser. Säkra lokala filöppningar och fler binärformat återstår. |
+| 7 Konton | Delvis | Separata profiler, inloggning, utloggning, namn, kvot, modeller och val. Fyra autentiserade profiler kontrollerade. Två samtidiga skrivande prov på olika konton slutförda. Ny interaktiv inloggning ej testad denna omgång. |
+| 8 Kontobunden historik | Klar enligt vald begränsning | Trådar stannar i samma profil. Experimentella kontosessioner används inte. Säker överföring mellan konton ej verifierad. |
+| 9 Äldre system | Delvis | Lokala timers och tjänster inventerade. Beroenden för kvarvarande Desktop-trådar behöver granskas före avveckling. Äldre system bevaras. |
+| 10 Samordning | Delvis | Två separata arbetskopior och reservationer verifierade i riktiga samtidiga körningar. Resume och sändning kontrollerar nu även reservationens ägare och sökväg. Reservationer spärrar inte externa skribenter. |
+| 11 Återhämtning | Delvis | GUI återansluter, okända tillstånd spärrar omsändning. Tydlig kontroll före återanslutning. Tjänstekrasch förlorar väntande frågor och kräver granskning. Utkast sparas lokalt eller uttryckligen som delad text. |
+| 12 Praktiska tester | Delvis | Autentiserade GUI-prov med kodändringar, överlappande körningar, styrning och ett kommandogodkännande. Frågor testade med installerad App Server och syntetisk modell. Mobil provad i Chrome via Tailscale och av användaren på fysisk mobil. |
+| 13 Självutveckling | Delvis | Uppgift och reservation registreras. Separat staging och underhållslås för aktivering och rollback. Självuppdatering under egen aktiv körning spärras. |
 | 14 Prioritering | Klar | Desktop-migrering, Quire och schemalagd utveckling ingår inte. |
-| 15 Säkerhet | Delvis | Regression, protokoll, samtidighet, säkerhets- och GUI-tester finns. Ingen automatisk merge eller produktionsdriftsättning. |
-| 16 Leverans | Delvis | DEV aktiverad med rollback bevarad. Avgränsad autentiserad pilot godkänd. Huvudklient kräver användarens beslut och fortsatt pilotuppföljning. |
+| 15 Säkerhet | Delvis | Regression, protokoll, samtidighet, säkerhets- och GUI-tester inklusive mobil. Ingen automatisk merge eller produktionsdriftsättning. |
+| 16 Leverans | Delvis | DEV aktiveras med rollback bevarad. Avgränsade autentiserade prov genomförda. Huvudklient kräver användarens beslut och fortsatt pilotuppföljning. |
 
 ## Mobil och Tailscale
 
@@ -189,3 +189,24 @@ Chrome-profil i mobilstorlek. Parkoppling, omladdning, bakåt/framåt, manifest
 och återkallning fungerade. Endast provets egen enhet skapades och återkallades.
 Provet kan köras med `node dev/probe-live-mobile-gui.js HTTPS-ORIGIN`.
 Hela regressionssviten gav 507 godkända, 1 överhoppat Windows-prov och 0 fel.
+
+## Autentiserade parallellprov och återhämtning
+
+Två riktiga GUI-körningar på separata konton överlappade. Tråd
+`01a280c8-e2d0-7bf2-9ff2-d6209d03c7ac` rättade addition och lade till ett
+test för negativa tal efter styrning. Tråd
+`01a280c8-ec08-7681-8fab-63b17d94d26e` rättade formattering.
+Båda testades separat i skrivskyddad namnrymd. Arbetskopiorna
+`wt-909210c5401035ae540e` och `wt-6793c8a488d31683bf8e` är markerade för
+granskning och bevarade.
+
+Ett exakt pwd-godkännande klickades av det första provskriptet. Skriptets
+automatiska svar har tagits bort. Framtida riktiga godkännanden och frågor
+ska besvaras uttryckligen av användaren. Någon verklig frågebegäran
+observerades inte i dessa två körningar.
+
+Codex 0.177.4 kräver flaggan `features.default_mode_request_user_input` för
+frågor i standardläge. Funktionen är under utveckling i CLI. Klientens egna
+App Server-processer aktiverar flaggan och använder det vanliga
+frågeprotokollet. `node dev/probe-client-question.js` verifierar det med
+syntetisk modell. Ett framtida versionsbyte kräver nytt protokollprov.

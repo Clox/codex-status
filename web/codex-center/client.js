@@ -75,7 +75,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   const rpc = (action, fields = {}) => request('/api/client', { action, ...fields });
   let overview = null, selected = null, epoch = null, sequence = 0, items = new Map(), active = false;
   let visibleItems = 300;
-  let models = [], images = [], files = [], pollBusy = false, selectionVersion = 0, pending = [], threadFloor = 0, opening = false;
+  let models = [], images = [], files = [], pollBusy = false, selectionVersion = 0, pending = [], threadFloor = 0, opening = false, submitting = false;
   const accountInfo = new Map(), loginInfo = new Map(), groupOpen = new Map(), requestNodes = new Map();
   let sideParts = null, accountDialog = null, threadSearch = '';
   const scrollPositions = new Map(), imageDrafts = new Map();
@@ -185,7 +185,12 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     WORKTREE_PROTECTED:'Den här arbetskopian är skyddad. Skapa en ny.',
     REQUEST_ALREADY_SENT:'Begäran kan redan ha skickats. Kontrollera konversationslistan.',
     CLIENT_SERVICE_UNAVAILABLE:'Codex-tjänsten är inte tillgänglig just nu.',
-    DRAFT_CONFLICT:'Utkastet ändrades på en annan enhet. Hämta det innan du sparar igen.'
+    DRAFT_CONFLICT:'Utkastet ändrades på en annan enhet. Hämta det innan du sparar igen.',
+    ACTIVE_RESERVATION_REQUIRED:'Arbetskopians reservation är inte längre knuten till denna tråd. Granska samordningen.',
+    WORKTREE_PATH_CHANGED:'Arbetskopians sökväg har ändrats. Granska den innan du fortsätter.',
+    TURN_STATE_REQUIRES_REVIEW:'Codex rapporterar en aktiv körning. Kontrollera dess status innan du fortsätter.',
+    TURN_STATE_UNKNOWN:'Körningens status kunde inte verifieras.',
+    REQUEST_EXPIRED:'Begäran gäller inte längre. Kontrollera den aktuella körningen.'
   };
   function friendly(error) { return messages[error?.message] || 'Åtgärden kunde inte slutföras. Kontrollera status och försök igen.'; }
   function call(fn) { return Promise.resolve().then(fn).catch(e => notice(friendly(e), true)); }
@@ -229,8 +234,14 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     if (!selected) return;
     const label = toolbar.querySelector('[data-run-status]');
     if (!label) return;
+    const status = overview?.status?.[selected.threadId], running = Boolean(overview?.turns?.[selected.threadId]);
+    send.disabled = submitting || running || status === 'unknown';
+    steer.disabled = submitting || !running || status === 'unknown';
+    interrupt.disabled = !running;
+    const recover = toolbar.querySelector('[data-recover]');
+    if (recover) recover.textContent = status === 'unknown' ? 'Kontrollera och återanslut' : 'Återanslut';
     const usage = overview?.usage?.[selected.threadId], total = usage?.last?.totalTokens;
-    label.textContent = [statusLabels[overview?.status?.[selected.threadId]] || 'Redo',
+    label.textContent = [status === 'unknown' ? 'Kontakt förlorad. Kontrollera och återanslut före nytt meddelande.' : statusLabels[status] || 'Redo',
       Number.isFinite(total) ? total.toLocaleString('sv-SE') + ' kontexttoken' : '',
       usage?.modelContextWindow ? 'Fönster ' + usage.modelContextWindow.toLocaleString('sv-SE') : ''].filter(Boolean).join(' · ');
   }
@@ -461,6 +472,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
           setEfforts(); if (effortChoice) effort.value = effortChoice; saveSettings();
           input.value = value;
           await rpc('send', { ...fields, text: value, model: modelChoice, effort: effortChoice, requestId: crypto.randomUUID() });
+          await refresh().catch(() => {});
           input.value = ''; try { sessionStorage.removeItem('codex-new-draft'); } catch {}
         } catch (error) {
           if (started) notice(friendly(error) + ' Kontrollera tråden före nytt försök.', true);
@@ -505,14 +517,16 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       el('small', [projectName, tree?.branch || (meta.writable ? 'Separat arbetskopia' : 'Skrivskyddad'),
         accountName, statusLabels[overview?.status?.[t.threadId]] || 'Redo'].filter(Boolean).join(' · ')));
     const runStatus = el('small'); runStatus.dataset.runStatus = ''; context.append(runStatus);
+    const recoverButton = button('Återanslut', () => call(async () => {
+      await rpc('resume', selectedFields()); await openThread(t);
+    }));
+    recoverButton.dataset.recover = '';
     toolbar.replaceChildren(context,
       button('Fäst / lossa', () => {
         pinned = pinned.includes(t.threadId) ? pinned.filter(x => x !== t.threadId) : [...pinned, t.threadId];
         localStorage.setItem('codex-client-pins', JSON.stringify(pinned)); renderSide();
       }),
-      button('Återanslut', () => call(async () => {
-        await rpc('resume', selectedFields()); await openThread(t);
-      })),
+      recoverButton,
       button('Förgrena', () => call(async () => {
         const f = await rpc('fork', selectedFields()); await refresh();
         await openThread({ threadId: f.thread.id, accountId: t.accountId });
@@ -591,6 +605,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
             if (q.isOther) {
               option(field, '__other__', 'Eget svar');
               const other = el('input'); other.placeholder = 'Eget svar'; other.hidden = true;
+              if (q.isSecret) other.type = 'password';
               field.onchange = () => { other.hidden = field.value !== '__other__'; };
               fields[q.id] = () => field.value === '__other__' ? other.value : field.value;
               label.append(field, other);
@@ -618,13 +633,14 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     }
   }
   async function submit(steering = false) {
-    if (!selected) return;
+    if (!selected || submitting) return;
     const value = input.value, fields = selectedFields(), sentImages = [...images], sentFiles = [...files];
     if (!value.trim() && !images.length && !files.length) return;
-    send.disabled = steer.disabled = true;
+    submitting = true; updateContext();
     try {
       await rpc(steering ? 'steer' : 'send', { ...fields, text: value, images: sentImages, files: sentFiles,
         model: model.value || null, effort: effort.value || null, requestId: crypto.randomUUID() });
+      await refresh().catch(() => {});
       if (selected && draftKey(selected) === draftKey(fields)) {
         if (input.value === value) input.value = '';
         images = images.filter((image, index) => index >= sentImages.length || image !== sentImages[index]);
@@ -632,7 +648,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         imageInput.value = ''; renderImages(); saveImages(); saveDraft();
       }
     } catch (e) { notice(e.message + ' · Kontrollera trådens status före nytt försök.', true); }
-    finally { send.disabled = steer.disabled = false; }
+    finally { submitting = false; updateContext(); }
   }
   composer.onsubmit = e => { e.preventDefault(); void submit(); };
   async function addImages(incoming) {

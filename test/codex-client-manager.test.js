@@ -93,6 +93,23 @@ test('writing requires an unprotected registered worktree and reservation', asyn
     worktreeId: tree.id, writable: true, requestId: 'start3' }), /WORKTREE_RESERVED/);
 });
 
+test('resume and send reject a reservation transferred to another thread', async t => {
+  const { manager: m, storePath, servers } = fixture(t);
+  const { transact } = require('../lib/codex-center-store');
+  const a = await m.dispatch({ action: 'register', name: 'A' });
+  const tree = await m.dispatch({ action: 'worktree', projectId: 'test' });
+  const r = await m.dispatch({ action: 'start', accountId: a.id, projectId: 'test',
+    worktreeId: tree.id, writable: true, requestId: 'start' });
+  const fields = { accountId: a.id, threadId: r.thread.id };
+  transact(storePath, store => {
+    store.reservations.find(x => x.worktreeId === tree.id).owner.threadId = 'another-thread';
+  });
+  await assert.rejects(m.dispatch({ action: 'resume', ...fields }), /ACTIVE_RESERVATION_REQUIRED/);
+  await assert.rejects(m.dispatch({ action: 'send', ...fields, text: 'test', requestId: 'send' }),
+    /ACTIVE_RESERVATION_REQUIRED/);
+  assert.equal(servers[0].calls.some(c => c.method === 'turn/start'), false);
+});
+
 test('mount namespace hides other client and legacy credentials', t => {
   const { root } = fixture(t);
   const accountsDir = path.join(root, 'accounts');
