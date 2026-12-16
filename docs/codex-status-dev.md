@@ -15,7 +15,7 @@ Alternativt finns kommandona `~/.local/share/codex-status-dev/bin/codex-status-d
 - DEV finns i `~/.local/share/codex-status-dev`. Projektanteckningar, uppgifter och annan egen metadata lagras under `state`.
 - Tjänsten lyssnar endast på `127.0.0.1:8767`.
 - Bubblewrap monterar värdfilsystemet skrivskyddat för tjänsten. Endast DEV:s tillståndskatalog är skrivbar på värdfilsystemet. En tillfällig `/tmp` används för processen.
-- En separat process läser processmetadata med systemanropsfilter som blockerar filändringar. Kontobyte och öppning av Desktop-instanser är avstängda i DEV.
+- En separat process läser processmetadata med systemanropsfilter som blockerar filändringar. Direktöppning av Desktop är avstängd. Manuellt kontobyte kan begäras genom en separat förmedlare efter uttrycklig aktivering.
 - Git-status läses utan frivilliga lås. Projekt och länkade worktrees upptäcks vid start och vid manuell omsökning i gränssnittet.
 
 ## Datakällor och begränsningar
@@ -47,3 +47,11 @@ Den isolerade CLI-vägen är
 `cli task add --project PROJECT_ID --title "Titel"` skapar en lokal DEV-uppgift.
 `rollback` växlar till föregående DEV-release och bevarar tillståndet.
 Se [utvecklingsrapporten](development-center-status.md) för begränsningar.
+
+## Manuella kontobyten
+
+Starta **Codex Status DEV – Aktivera manuella åtgärder** i programmenyn för att starta den separata förmedlaren. Därefter kan en kontorad öppna åtgärdsdialogen och begära ett manuellt byte. En separat skrivbordsdialog kräver bekräftelse och varnar för att Desktop kan behöva startas om. Förmedlaren kontrollerar kontot på nytt och använder den befintliga växlingslogiken.
+
+Förmedlaren är avstängd från början. Den får skriva till de ordinarie kontona endast efter bekräftelse. Verkliga byten har inte testats i denna omgång. Om svaret försvinner ska aktivt konto kontrolleras innan nytt försök. **Codex Status DEV – Stoppa** stoppar även förmedlaren. Inga automatiska byten eller fortsättningar aktiveras.
+
+Översikten visar endast observerade tillstånd. Desktop-lässtatus är okänd och lokal kvittering gäller enbart kontrollcentret. DEV-tjänsten fortsätter med periodiska, begränsade observationer när appfönstret stängs. Två separata Desktop-testprofiler beskrivs i [samordningspiloten](codex-status-coordination-pilot.md).

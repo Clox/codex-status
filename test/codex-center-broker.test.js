@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
+const net = require('node:net');
 const { createBroker, requestBroker } = require('../lib/codex-center-broker');
 
 test('manual broker requires confirmation and revalidates before invoking the existing switch', async t => {
@@ -47,4 +48,15 @@ test('broker rejects a changed account after confirmation', async t => {
   await assert.rejects(requestBroker(socketPath, { type: 'switch', instanceId: 'default',
     accountRef: 'a'.repeat(24), secret: 'b'.repeat(32) }), /ACCOUNT_UNVERIFIED/);
   assert.equal(switched, 0);
+});
+
+test('a disconnected switch has an unknown outcome and must not be retried automatically', async t => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'broker-test-'));
+  const socketPath = path.join(root, 'control.sock');
+  let requests = 0;
+  const server = net.createServer(socket => socket.once('data', () => { requests++; socket.end(); }));
+  await new Promise(resolve => server.listen(socketPath, resolve));
+  t.after(async () => { await new Promise(resolve => server.close(resolve)); fs.rmSync(root, { recursive: true, force: true }); });
+  await assert.rejects(requestBroker(socketPath, { type: 'switch' }), /BROKER_OUTCOME_UNKNOWN/);
+  assert.equal(requests, 1);
 });

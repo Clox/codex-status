@@ -5,9 +5,9 @@ Matrisen beskriver den levererade DEV-versionens täckning. Kommandona är de be
 | Funktion | Terminal | Grafisk DEV |
 |---|---|---|
 | Konton och kvoter | `codex-account-manager` | Visning och simulering |
-| Kontobyte | `codex-account` | Simulering |
+| Kontobyte | `codex-account` | Frivilligt manuellt byte via separat förmedlare och bekräftelse. Verkligt byte är ännu overifierat. |
 | Kontotillstånd | `codex-account-state` | Visning |
-| Kontoväxlingens kärna | `codex-account-switch-core` | Avstängd |
+| Kontoväxlingens kärna | `codex-account-switch-core` | Anropas via befintlig växlingslogik när den manuella förmedlaren används |
 | Kvotcache | `codex-usage-refresh` | Visning |
 | Kvotövervakning | `codex-usage-watch` | Visning |
 | Kvotannotering | `codex-usage-annotate` | Visning |
@@ -43,12 +43,18 @@ Matrisen beskriver den levererade DEV-versionens täckning. Kommandona är de be
 
 | Område | Tillgängligt i DEV | Begränsning |
 |---|---|---|
-| Konto och kvot | Grupperade konton, instansobservationer, fem timmar, vecka, återställningstider, sparade återställningar, rankning och rekommendationer | Lokal cache. Byte, reparation och aktivering har förhandsvisning av grundvillkor. Ingen verklig åtgärd körs. |
+| Konto och kvot | Grupperade konton, instansobservationer, fem timmar, vecka, återställningstider, sparade återställningar, rankning och rekommendationer | Lokal cache. Kontobyte kan begäras manuellt efter separat aktivering och bekräftelse. Reparation och aktivering har förhandsvisning av grundvillkor. Verkligt byte är ännu inte testat. |
 | AUTO och avbrott | Instansvis lokal simulering via befintlig beslutslogik, avbrottsdetaljer och förhandsvisning av fortsättning | Ingen timer, fortsättning eller ändring av verkliga AUTO-inställningar. |
-| Instanser | Status för registrerade instanser och systemd-enheter | Start, stopp och profiländringar är spärrade i DEV. |
+| Instanser | Status för registrerade instanser och systemd-enheter | Start, stopp och profiländringar är spärrade i GUI:t. Två isolerade pilotprocesser har startats separat. |
 | Uppmärksamhet | Lokal kvittering, filtrerade notiser och systemfältsikon | Ingen ändring av Desktops lässtatus. |
 | Uppgifter och Git | Projekt, arbetskopior, status, reservationer, granskning, kö och lokal CLI | Git-skrivning, borttagning och schemalagd körning är avstängda. |
 | Säkerhet | Separat lager, skrivskyddat värdfilsystem, skyddade arbetskopior och atomiska reservationer | En reservation är samordningsmetadata och hindrar inte externa skribenter. |
 | Integrationer | Lokal samordning och frivillig hook-registrering | Ingen Quire-anslutning eller global hook-installation. |
 
 Systemd-status visas under Inställningar → Diagnostik. De befintliga tjänsterna och timer-enheterna läses med `systemctl --user show`. DEV ändrar dem inte.
+
+## Operativ användning
+
+Översikten prioriterar observerat arbete, uppmärksamhet, nya resultat, granskning och konflikter. Lokal kvittering påverkar inte Desktop. Saknade signaler ger okänd status. Säker direktöppning av trådar väntar på autentiserad verifiering.
+
+Kontovisningen, kvotvisningen, rekommendationerna, statuskopieringen och lokal kvittering kan användas dagligen i GUI:t. AUTO, avbrottsfortsättning, autentiseringsreparation och kvotaktivering kräver fortfarande terminalen för verkliga åtgärder. Instanshantering och inställningar har begränsad grafisk täckning. Den manuella kontoförmedlaren är frivillig och syntetiskt testad. Terminalen är fortsatt reservlösning.

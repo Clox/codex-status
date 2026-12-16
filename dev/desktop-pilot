@@ -13,6 +13,37 @@ case "${1:-}" in
     done
     printf 'Testprofiler förberedda. Starta med %s start.\n' "$0"
     ;;
+  hooks)
+    # Configure only the explicitly named pilot profiles. Never replace user configuration.
+    /usr/bin/python3 - "$base" "$HOME/.local/share/codex-status-dev/bin/codex-status-dev" "$HOME" <<'PYTHON'
+import json
+import os
+from pathlib import Path
+import shlex
+import sys
+
+base, launcher, host_home = Path(sys.argv[1]), sys.argv[2], sys.argv[3]
+events = ['SessionStart', 'SessionEnd', 'UserPromptSubmit', 'PreToolUse', 'PostToolUse',
+          'PermissionRequest', 'Stop', 'Interrupt', 'SubagentStart', 'SubagentStop', 'PreCompact', 'PostCompact']
+for profile in ('a', 'b'):
+    directory = base / profile / 'codex'
+    if not directory.is_dir():
+        raise SystemExit('Run prepare first')
+    destination = directory / 'hooks.json'
+    command = shlex.join(['/usr/bin/env', 'HOME=' + host_home, launcher, 'cli', 'hook-record', '--instance', 'pilot-' + profile])
+    contents = json.dumps({'hooks': {event: [{'hooks': [{'type': 'command', 'command': command,
+        'timeout': 10}]}] for event in events}}, indent=2) + '\n'
+    try:
+        fd = os.open(destination, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        if destination.read_text() != contents:
+            raise SystemExit('Existing pilot hooks preserved: ' + str(destination))
+        continue
+    with os.fdopen(fd, 'w') as stream:
+        stream.write(contents)
+    print('Lokala pilothooks för profil ' + profile + ' skapade.')
+PYTHON
+    ;;
   start)
     [[ -x $binary ]] || { echo 'Desktop executable missing' >&2; exit 1; }
     for profile in a b; do
@@ -37,5 +68,5 @@ case "${1:-}" in
       systemctl --user is-active "codex-status-pilot-${profile}.service" || true
     done
     ;;
-  *) echo "Usage: $0 prepare|start|status|stop" >&2; exit 64 ;;
+  *) echo "Usage: $0 prepare|hooks|start|status|stop" >&2; exit 64 ;;
 esac

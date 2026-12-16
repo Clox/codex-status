@@ -26,3 +26,23 @@ En framtida pilot kan konfigurera ett lokalt `hooks.json` i en isolerad testprof
 ## Övergång
 
 Verifiera först en autentiserad testtråd i vardera av två isolerade Desktop-profiler. Kontrollera processens startidentitet, fönstrets ägare och visad tråd via AT-SPI efter explicit navigering. Avbryt vid tvetydighet. Testa därefter en frivillig projektpilot med korta instruktioner från `examples/codex-center-AGENTS.md`. Granska varje konflikt manuellt. Verkliga kontobyten och fortsättningar kräver separat verifiering av befintliga säkerhetskontroller och ett uttryckligt beslut om aktivering.
+
+## Pilot i Codex Status
+
+Projektets `AGENTS.md` anger hur en ny eller återupptagen tråd återanvänder sin uppgift och arbetskopia. Den här utvecklingsomgången använder uppgiften `status-operational-20261216` och reservationen `res-9a5ccc79-8a66-4046-a336-04179a86b69e`. Den kanoniska utvecklingsgrenen och `main` är skyddade i det lokala registret.
+
+CLI-startaren sätter nu DEV:s XDG- och Codex-sökvägar även när den anropas från en isolerad session. Efter skrivning gör agenten check-in, frigör med exakt reservations-ID och lämnar uppgiften för granskning. Vid osäker ägare används `review`. Inaktivitet frigör aldrig reservationer.
+
+## Desktop-pilot
+
+Från arbetskopian kan `dev/desktop-pilot prepare`, `dev/desktop-pilot hooks` och `dev/desktop-pilot start` förbereda och starta två separata profiler under DEV:s datakatalog. Pilothooks har skapats lokalt i de två testprofilerna. Befintliga avvikande hook-filer skrivs inte över. Granska och godkänn hookarna i Codex ordinarie förtroendeflöde om det efterfrågas. Logga in manuellt med behöriga testkonton och skapa en ofarlig testtråd i vardera. Avbryt om inloggningen riktas till ordinarie profil.
+
+`dev/desktop-pilot status` visar tjänsterna och `dev/desktop-pilot stop` stoppar endast pilotfönstren. Profildata bevaras. Hjälparen `dev/desktop-pilot-check.js` stöder `inspect`, `focus`, `open` och `verify` för profil `a` eller `b`. Kör den genom användarens systemd-session så att processidentiteten kan läsas. Exempel för inspektion
+
+```bash
+systemd-run --user --quiet --wait --pipe --collect --working-directory="$PWD" "$(command -v node)" dev/desktop-pilot-check.js inspect a
+```
+
+För `open` och `verify` anges även testtrådens ID. Navigering kräver entydig processrot och verifieras med befintlig AT-SPI-hjälpare. Verktyget avbryter vid tvetydighet. Autentiserad navigering och hookar i Desktop återstår att verifiera. Ett syntetiskt anrop genom den installerade hook-vägen fungerade. Hjälparen läser vid verifiering skrivbordets texturklipp och avbryter om andra format upptäcks. Kör när urklippet får användas för testet.
+
+Ingen profil utanför pilotkatalogerna kan väljas av hjälparen. Ingen global hook installeras. Verklig kontoväxling kräver ett separat godkännande före test.

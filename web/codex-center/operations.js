@@ -530,8 +530,10 @@ function accountDialog(rows) {
     try {
       const r=rows[Number(instance.value)];
       const result=await post('/api/broker/switch',{instanceId:r.instanceId,accountRef:r.accountRef});
-      output.textContent=result.unchanged?'Kontot är redan aktivt.':'Kontobytet genomfördes.';
-    } catch(e){output.textContent='Åtgärden slutfördes inte · '+e.message;}
+      output.textContent=result.unchanged?'Kontot är redan aktivt.':result.success?'Kontobytet genomfördes.':'Kontobytet kunde inte bekräftas. Kontrollera instansens konto.';
+    } catch(e){output.textContent=e.message==='BROKER_OUTCOME_UNKNOWN'
+      ?'Utfallet är okänt. Kontrollera instansens aktiva konto innan du försöker igen.'
+      :'Åtgärden kunde inte genomföras · '+e.message;}
     finally { update(); }
   });
   function update(){const r=rows[Number(instance.value)];real.disabled=!state.broker?.available||r.active||r.usageQuality!=='verified'||operation.value!=='switch';}

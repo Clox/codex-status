@@ -1,5 +1,46 @@
 # Codex Status – beständig utvecklingsrapport
 
+## Praktisk integration och operativ användning · 2026-12-16
+
+Arbetsgren `codex/status-operational` utgår från `3c4ab1a`. Arbetskopian finns under
+`~/.local/share/codex-status/instances/rosetta/codex-home/worktrees/status-operational/codex-status`.
+Den ordinarie installationen och andra projekts arbetskopior har lämnats orörda.
+
+### Leverans
+
+- Översikten visar pågående arbete, observerade uppmärksamhetssignaler, nya observerade resultat, granskning, konflikter och redo arbete. Den lokala kvitteringen är fristående från Desktops lässtatus. Okänd status förblir okänd.
+- Konton visas på kompakta rader med instansmärken, kvoter, återställningar, prioritet, sortering och åtgärdsdialog. Befintlig ranknings- och kvotlogik används.
+- En separat manuellt startad åtgärdsförmedlare kan begära kontobyte genom befintlig växlingslogik. Den kräver en separat skrivbordsdialog, verifierad kvot och förnyad kontroll. Den är avstängd som standard. Vid förlorat svar ska aktivt konto kontrolleras före nytt försök.
+- DEV-tjänsten fortsätter observera lokalt när fönstret är stängt. Trådögonblicksbilder uppdateras var 30:e sekund och Git-inventering högst varannan minut. Ingen extra modell eller rollout-observatör startas av DEV. Stora projekt kan göra inventering långsammare.
+- CLI-startaren använder nu samma DEV-konfiguration även från en isolerad Codex-session. Projektets egna instruktioner i `AGENTS.md` beskriver koordinering före skrivning och säker överlämning.
+
+### Verklig användning och verifiering
+
+Codex Status registrerades som pilotprojekt med uppgiften `status-operational-20261216` och arbetskopian `wt-b75a1f5358c5178ed62c`. CLI skapade reservationen
+`res-9a5ccc79-8a66-4046-a336-04179a86b69e` för den aktuella tråden innan kodändringar. Projektets kanoniska utvecklingsgren och `main` är skyddade i DEV-registret. Reservationen samordnar deltagare och hindrar inte externa filskrivare. Den frigörs uttryckligen efter avslutat skrivande och uppgiften lämnas för granskning.
+
+Den installerade DEV-vyn öppnades med verkliga skrivskyddade data. Översikt, kontovyn, sortering och simuleringsdialog kontrollerades visuellt. Manuellt byte var avstängt. Inventeringen visade 19 projekt och inga inventeringsfel vid kontrollen. Antalen ändras med användningen.
+
+Två separata Desktop-pilotprofiler startades med egna hem, Codex- och Electron-kataloger. Lokala hooks har förberetts i båda profilerna och deras mottagare har provats syntetiskt. En processrot och ett fönster per profil kunde identifieras. Vid kontrollen saknade båda testtrådar. Interaktiv inloggning och skapande av en ofarlig testtråd i vardera krävs för att verifiera autentiserad navigering och lässtatus. Ingen autentiserad Desktop-navigering eller verklig kontoväxling har verifierats. Pilotens verktyg är begränsade till de två testprofilerna.
+
+Full regression gav 491 godkända, 1 överhoppat och 0 fel av 492. Automatiska tester verifierar bland annat reservationsflöde, bekräftelse, avvisad eller ändrad kontoobservation och förlorat svar från förmedlaren med syntetiska data. Tidigare isolerade CLI- och App Server-tester verifierade händelser och läskvitton för syntetiska sessioner. Hooks i autentiserad Desktop och anslutning till dess befintliga App Server är fortfarande overifierade.
+
+### Begränsningar och nästa steg
+
+- Läs/oläst i Desktop och exakt skillnad mellan modellarbete, verktyg, väntan och avbrott är okända där tillförlitliga signaler saknas. Hook-signaler är kortlivade. En avslutad körning färdigställer inte en utvecklingsuppgift.
+- Säker direktöppning av verkliga trådar förblir avstängd tills två autentiserade pilotprofiler har verifierats. Testa befintligt fönster och stängd målprofil innan routning aktiveras.
+- Autentiseringsreparation, kvotaktivering och fortsättning är förhandsvisningar. AUTO visas och simuleras. Verkliga tester av konto-, kvot- och sessionsåtgärder kräver användarens godkännande.
+- Ingen global hook, automatisk utveckling, Quire-synkronisering, merge eller produktionsdriftsättning aktiverades. Terminalen behövs för de återstående verkliga åtgärderna.
+- Fortsätt med den kontrollerade Desktop-piloten och verifiera därefter verkliga åtgärder en i taget med godkännande. Se [funktionsmatrisen](codex-status-function-matrix.md), [samordningspiloten](codex-status-coordination-pilot.md) och [DEV-handboken](codex-status-dev.md).
+
+Starta **Codex Status DEV** från Linux Mints programmeny. Stoppa med **Codex Status DEV – Stoppa**. Den frivilliga manuella förmedlaren startas med **Codex Status DEV – Aktivera manuella åtgärder**. Föregående DEV-release kan återställas med `codex-status-dev rollback`. DEV-tillståndet bevaras.
+
+---
+
+## Tidigare arbetsomgång
+
+# Codex Status – beständig utvecklingsrapport
+
 ## Desktop-integration och samordning · 2026-12-16
 
 Gren `codex/status-desktop-integration` utgår från `4a33bc3`.
