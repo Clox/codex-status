@@ -97,3 +97,21 @@ syntetisk modell. Dessa prov använder ingen riktig modellkvot.
 - Första aktivering av den äldre aktiva klienten kräver manuellt stopp
   efter kontroll eftersom den saknar underhållslåset. Ett verkligt
   autentiserat utvecklingsprov återstår.
+
+## Avvecklingsinventering
+
+Vid avläsningen var `codex-auto-continue.timer` och
+`codex-five-hour-activation.timer` aktiverade. `codex-turn-observer.service`
+var aktiverad. De använder respektive fortsättningslogik, aktiveringsarbetare
+och Desktop-observation. `codex-auth` finns i användarens Node-installation
+under `@loongphy/codex-auth`. Kontoväxlingskärnan använder det via
+`lib/codex-auth-command.js`. Äldre kommandon och timers är kvar.
+
+1. Kör pilot med de nya separata profilerna och verifiera återanslutning.
+2. Inventera kvarvarande Desktop-trådar och äldre terminalanvändning.
+3. När användaren godkänt avveckling, stoppa de äldre timerfunktionerna
+   var för sig och verifiera att inga äldre arbeten är beroende av dem.
+4. Behåll paketet och konfigurationen som reserv under pilotperioden.
+   Avinstallation kräver ett separat beslut.
+
+Inga enheter, timers eller paket ändrades i inventeringen.
