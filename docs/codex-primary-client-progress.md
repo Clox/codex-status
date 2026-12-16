@@ -337,3 +337,36 @@ bakåt/framåt, PWA-manifest och återkallning. Provets egen enhet
 återkallades. Läsproven mot aktiv klienttjänst för översikt, inkorg och
 releaslista passerade. Fysisk mobil testades av användaren vid tidigare
 checkpoint. Fortsatt rekommendation är avgränsad pilot enligt hindren ovan.
+
+## Konversationsarbetsyta 2026-12-17
+
+Arbetsgrenen `codex/conversation-workspace` utgår från
+`codex/status-primary-client` vid `98f1092`. Den tidigare arbetskopian och
+den aktiva DEV-versionen lämnas orörda under utvecklingen.
+
+- Projekt och trådar ligger först i navigationen. Inkorgen har en räknare
+  och en infällbar förhandsvisning. Kontrollcentret finns kvar under egen meny.
+- Trådar har länkar som fungerar med webbläsarens historik. Sidopanelen kan
+  döljas och ändra bredd på datorn. Mobilen använder en pekvänlig meny.
+- Meddelandefältet ligger längst ner. Modell och arbetsläge finns i en
+  infällbar del. Trådåtgärder och klientverktyg är samlade i menyer.
+
+### Observationer från pilotarbetet
+
+- Funktionsfel. Bakåt från en tråd till rotadressen kunde återöppna samma
+  tråd. Rotadressen hanteras nu som konversationsvyn. Ett mobilprov
+  återskapade och verifierade rättningen.
+- Användbarhet. Kontrollcenterlänkar och inkorgsförhandsvisningar trängde
+  undan projektlistan. De har flyttats till infällbara delar. En gammal
+  vy kunde också synas medan nästa tråd laddades. Nu visas en laddningsvy.
+- Teknisk begränsning. Trådarna är fortsatt kontobundna. Mobilproven här
+  använder Chrome och lokal HTTPS med syntetiska händelser. Fysisk mobil
+  och användarens kompletteringar följs under den praktiska piloten.
+
+### Verifiering
+
+Hela Node-sviten gav 520 godkända, 1 överhoppat Windows-prov och 0 fel.
+Chrome provades i 1440 × 900 och 390 × 844. Proven omfattade trådhistorik,
+strömning, navigation, kö, frågor, godkännanden, styrning, avbrott och utkast.
+Desktopprovet kontrollerade även sidopanelens storlek och kollaps.
+GUI-proven använder syntetiska protokollhändelser.

@@ -109,9 +109,9 @@ async function main() {
     else if(m.method==='Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);};
   const cdp=(method,params={})=>new Promise((resolve,reject)=>{const n=++id;pending.set(n,{resolve,reject});ws.send(JSON.stringify({id:n,method,params}));});
   await cdp('Runtime.enable');
-  if (process.env.MOBILE) await cdp('Emulation.setDeviceMetricsOverride', {
+  await cdp('Emulation.setDeviceMetricsOverride', process.env.MOBILE ? {
     width:390, height:844, deviceScaleFactor:3, mobile:true
-  });
+  } : { width:1440, height:900, deviceScaleFactor:1, mobile:false });
   const evaluate=async expression=>{const r=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
     if(r.exceptionDetails) throw Error(r.exceptionDetails.text); return r.result.value;};
   const wait=async expression=>{for(let i=0;i<300;i++){if(await evaluate(expression).catch(()=>false))return;await sleep(100);}throw Error('GUI_TIMEOUT '+expression+' page='+await evaluate("location.pathname+' '+document.body.innerText.slice(0,1000)+' '+document.querySelector('#notice')?.textContent"));};
@@ -186,9 +186,38 @@ async function main() {
   }
   await evaluate("document.querySelector('.client-new select').value='test'; document.querySelector('.client-new select').dispatchEvent(new Event('change')); document.querySelector('.client-new textarea').value='Synthetic task'; document.querySelector('.client-new textarea').dispatchEvent(new Event('input')); document.querySelector('.client-new').requestSubmit()");
   await wait("!!document.querySelector('.client-composer:not([hidden])')");
+  await wait("document.querySelector('.client-composer textarea')?.value === ''");
   const thread=Object.keys(manager.state.threads)[0];
   for(let i=0;i<100&&!manager.turns.has(thread);i++) await sleep(100);
   const turn=manager.turns.get(thread); assert.ok(turn);
+  assert.equal(await evaluate("new URLSearchParams(location.hash.split('?')[1]).has('thread')"),true);
+  await evaluate("history.back()");
+  await wait("!!document.querySelector('.client-new')");
+  await evaluate("history.forward()");
+  await wait("!!document.querySelector('.client-composer:not([hidden])')");
+  assert.equal(manager.turns.get(thread),turn);
+  app.emit('notification',{method:'item/started',params:{threadId:thread,turnId:turn,
+    item:{id:'user-synthetic',type:'userMessage',content:[{type:'text',text:'Synthetic task'}]}}});
+  app.emit('notification',{method:'item/agentMessage/delta',params:{threadId:thread,turnId:turn,
+    itemId:'agent-synthetic',delta:'Jag granskar projektet.'}});
+  await wait("document.querySelector('.client-history')?.textContent.includes('Jag granskar projektet.')");
+  assert.equal(await evaluate("document.querySelector('.client-composer').getBoundingClientRect().bottom <= window.innerHeight + 2"),true);
+  if (process.env.WORKSPACE_SCREENSHOT) {
+    const shot=await cdp('Page.captureScreenshot',{format:'png'});
+    fs.writeFileSync(process.env.WORKSPACE_SCREENSHOT,Buffer.from(shot.data,'base64'));
+  }
+  if (!process.env.MOBILE) {
+    assert.equal(await evaluate("document.elementFromPoint(document.querySelector('.workspace-resize').getBoundingClientRect().left + 3, 100)?.classList.contains('workspace-resize')"),true);
+    await cdp('Input.dispatchMouseEvent',{type:'mousePressed',x:298,y:100,button:'left',clickCount:1});
+    await cdp('Input.dispatchMouseEvent',{type:'mouseMoved',x:350,y:100,button:'left',buttons:1});
+    await cdp('Input.dispatchMouseEvent',{type:'mouseReleased',x:350,y:100,button:'left',clickCount:1});
+    assert.equal(await evaluate("document.querySelector('.workspace-resize').getAttribute('aria-valuenow')"),'350');
+    await evaluate("document.querySelector('.workspace-toggle').click()");
+    assert.equal(await evaluate("document.body.classList.contains('workspace-sidebar-collapsed')"),true);
+    await evaluate("document.querySelector('.workspace-toggle').click(); document.querySelector('.workspace-resize').dispatchEvent(new KeyboardEvent('keydown',{key:'End',bubbles:true}))");
+    assert.equal(await evaluate("document.querySelector('.workspace-resize').getAttribute('aria-valuenow')"),'440');
+    await evaluate("document.querySelector('.workspace-resize').dispatchEvent(new KeyboardEvent('keydown',{key:'Home',bubbles:true}))");
+  }
   app.emit('request',{id:42,method:'item/tool/requestUserInput',params:{threadId:thread,turnId:turn,
     questions:[{id:'q',header:'Val',question:'Vilket?',options:[{label:'A',description:'Första'},{label:'B',description:'Andra'}]}]}});
   await wait("!!document.querySelector('.client-request select')");
@@ -245,11 +274,12 @@ async function main() {
   await evaluate("[...document.querySelectorAll('.client-thread-list button')].find(b=>b.textContent==='Fäst projekt').click()");
   for(let i=0;i<50&&!projectPinned;i++) await sleep(100);
   assert.equal(projectPinned,true);
-  await wait("[...document.querySelectorAll('.client-inbox button')].some(b=>b.textContent.includes('Granska prov'))");
-  await evaluate("[...document.querySelectorAll('.client-inbox button')].find(b=>b.textContent==='Visa inkorg').click()");
+  await wait("[...document.querySelectorAll('.client-inbox button')].some(b=>b.getAttribute('aria-label')?.startsWith('Visa inkorg'))");
+  await evaluate("document.querySelector('.client-inbox button').click()");
   await wait("!!document.querySelector('dialog[open]')?.textContent.includes('Gemensam inkorg')");
   await evaluate("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent==='Stäng').click()");
-  await evaluate("[...document.querySelectorAll('.client-inbox button')].find(b=>b.textContent.includes('Granska prov')).click()");
+  await wait("!!document.querySelector('.client-inbox-preview summary')");
+  await evaluate("document.querySelector('.client-inbox-preview summary').click(); [...document.querySelectorAll('.client-inbox button')].find(b=>b.textContent.includes('Granska prov')).click()");
   await wait("!!document.querySelector('dialog[open]')?.textContent.includes('Granska prov')");
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify({gui:true,mobile:!!process.env.MOBILE,gateway:!!process.env.MOBILE_GATEWAY,synthetic:true,history:true,pairing:true,questionAnswer:true,declinedApproval:true,steering:true,interruption:true,draftAfterReload:true,sharedDraft:true}));

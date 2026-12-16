@@ -51,7 +51,12 @@ function setMobileMenu(open) {
 }
 function route() {
   setMobileMenu(false);
-  const [page,query='']=location.hash.slice(1).split('?');
+  const [rawPage,query='']=location.hash.slice(1).split('?');
+  const page=rawPage||'client';
+  if(state.page==='client' && page==='client' && document.querySelector('.client-host .client-layout')) {
+    document.dispatchEvent(new Event('codex-client-route'));
+    return;
+  }
   state.page=nav.some(n=>n[0]===page)?page:'client';
   const params=new URLSearchParams(query);
   state.filters=Object.fromEntries(params);
@@ -65,16 +70,19 @@ function route() {
 }
 function navigation() {
   const root=$('navigation'); root.replaceChildren();
-  for(const [id,title,icon] of nav) {
-    const b=btn('',()=>goto(id),'nav-item'+(state.page===id?' active':''));
-    add(b,el('span',icon,'nav-icon'),el('span',title)); root.append(b);
-  }
+  document.body.classList.toggle('conversation-workspace',state.page==='client');
+  $('mobile-menu').textContent=state.page==='client'?'☰ Projekt och inkorg':'☰ Meny';
   if(state.page==='client') {
     const more=el('details',null,'client-more-nav'); more.append(el('summary','Kontrollcenter'));
-    for(const [id,title,icon] of nav.filter(n=>!['client','overview','queue'].includes(n[0]))) {
+    for(const [id,title,icon] of nav.filter(n=>n[0]!=='client')) {
       const b=btn('',()=>goto(id),'nav-item'); add(b,el('span',icon,'nav-icon'),el('span',title)); more.append(b);
     }
     root.append(more);
+    return;
+  }
+  for(const [id,title,icon] of nav) {
+    const b=btn('',()=>goto(id),'nav-item'+(state.page===id?' active':''));
+    add(b,el('span',icon,'nav-icon'),el('span',title)); root.append(b);
   }
 }
 function section(title, content) { const n=el('section',null,'section'); add(n,el('h2',title),content); return n; }
@@ -268,8 +276,10 @@ function makeSelect(label, options, value, onChange) {
   select.value=value||''; select.onchange=()=>onChange(select.value); field.append(select);return field;
 }
 function setup() {
+  document.dispatchEvent(new Event('codex-client-unmount'));
+  $('client-navigation').replaceChildren();
   navigation();
-  const name=nav.find(n=>n[0]===state.page)[1];
+  const name=state.page==='client'?'Konversationer':nav.find(n=>n[0]===state.page)[1];
   $('page-title').textContent=name;
   document.title='Codex Status DEV · '+name;
   document.querySelector('.brand strong').textContent='Codex Status DEV';

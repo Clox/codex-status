@@ -1,3 +1,5 @@
+import { mountWorkspaceLayout } from './workspace-layout.js';
+
 const el = (tag, text, cls) => {
   const n = document.createElement(tag);
   if (text != null) n.textContent = String(text);
@@ -133,7 +135,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   const main = el('div', null, 'client-main'), toolbar = el('div', null, 'client-toolbar');
   const history = el('div', null, 'client-history'), waits = el('div', null, 'client-waits');
   const composer = el('form', null, 'client-composer'), input = el('textarea');
-  input.placeholder = 'Skriv ett meddelande…'; input.rows = 4;
+  input.placeholder = 'Skriv till Codex…'; input.rows = 2; input.setAttribute('aria-label', 'Meddelande till Codex');
   const controls = el('div', null, 'client-controls'), imageInput = el('input');
   imageInput.type = 'file'; imageInput.accept = 'image/png,image/jpeg,image/webp,image/gif,text/*,.js,.ts,.json,.md,.py,.sh,.yaml,.yml,.csv,.txt'; imageInput.setAttribute('aria-label', 'Bifoga bilder eller textfiler'); imageInput.multiple = true;
   const model = select('Modell'), effort = select('Resonemangsnivå');
@@ -144,7 +146,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     saveDraft(); input.focus();
   });
   continuePlan.hidden = true;
-  const send = el('button', 'Skicka', 'button'); send.type = 'submit';
+  const send = el('button', 'Skicka', 'button client-send'); send.type = 'submit';
   const interrupt = button('Avbryt', () => call(async () => { await rpc('interrupt', selected); }));
   const steer = button('Ge instruktion', () => submit(true));
   const enqueue = button('Köa till nästa körning', () => call(async () => {
@@ -159,7 +161,13 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   const queuePanel = el('details', null, 'client-queue');
   const recoveryPanel = el('details', null, 'client-queue');
   recoveryPanel.hidden = true;
-  controls.append(model, effort, mode, imageInput, send, steer, enqueue, interrupt, continuePlan);
+  const settings = el('details', null, 'client-compose-settings');
+  const modelField = el('label', 'Modell'), effortField = el('label', 'Resonemang'), modeField = el('label', 'Arbetsläge');
+  modelField.append(model); effortField.append(effort); modeField.append(mode);
+  settings.append(el('summary', 'Modell och arbetsläge'), modelField, effortField, modeField,
+    button('Konton', showAccounts));
+  const attach = el('label', 'Bifoga', 'client-attach'); attach.append(imageInput);
+  controls.append(attach, settings, el('span', null, 'client-control-spacer'), enqueue, steer, interrupt, send, continuePlan);
   const previews = el('div', null, 'client-previews');
   function renderImages() {
     previews.replaceChildren();
@@ -195,6 +203,29 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   composer.append(input, previews, controls, queuePanel, recoveryPanel, sharedDraft); main.append(toolbar, history, waits, composer);
   if (navigationHost) { navigationHost.append(side); shell.classList.add('client-integrated'); } else shell.append(side);
   shell.append(main); host.append(shell);
+  const unmountLayout = navigationHost ? mountWorkspaceLayout(host) : () => {};
+  function setRoute(thread, replace = false) {
+    const params = new URLSearchParams();
+    if (thread) { params.set('account', thread.accountId); params.set('thread', thread.threadId); }
+    else params.set('new', '1');
+    const hash = '#client?' + params;
+    if (location.hash !== hash) window.history[replace ? 'replaceState' : 'pushState'](null, '', hash);
+  }
+  async function followRoute() {
+    const [page, query = ''] = location.hash.slice(1).split('?');
+    if (page && page !== 'client') return;
+    const params = new URLSearchParams(query), accountId = params.get('account'), threadId = params.get('thread');
+    if (accountId && threadId) {
+      if (selected?.accountId === accountId && selected?.threadId === threadId) return;
+      const thread = overview?.threads.find(t => t.accountId === accountId && t.threadId === threadId && !t.archived);
+      if (thread) { await openThread(thread, false); return; }
+      notice('Konversationen är inte tillgänglig. Välj en annan i navigationen.', true);
+      newThread(false); return;
+    }
+    if (params.has('new') || !query) { if (selected || !toolbar.querySelector('.client-new')) newThread(false); }
+  }
+  const onRoute = () => { void call(followRoute); };
+  document.addEventListener('codex-client-route', onRoute);
   const messages = {
     ACCOUNT_SELECTION_REQUIRED:'Välj konto under Fler inställningar eller kontrollera att ett konto är inloggat.',
     CHATGPT_LOGIN_REQUIRED:'Logga in på kontot innan du startar en konversation.',
@@ -274,8 +305,9 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     const label = toolbar.querySelector('[data-run-status]');
     if (!label) return;
     const status = overview?.status?.[selected.threadId], running = Boolean(overview?.turns?.[selected.threadId]);
-    send.disabled = submitting || running || status === 'unknown';
+    send.disabled = submitting || running || status === 'unknown'; send.hidden = running;
     steer.disabled = submitting || !running || status === 'unknown';
+    steer.hidden = interrupt.hidden = !running;
     enqueue.disabled = submitting || !queueView;
     interrupt.disabled = !running;
     mode.disabled = running || submitting;
@@ -585,21 +617,29 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   }
   function renderSide() {
     if (!sideParts) {
-      side.append(el('h2', 'Konversationer'), button('＋ Ny konversation', () => newThread()));
+      side.append(button('＋ Ny konversation', () => newThread()));
       const search = el('input'); search.placeholder = 'Sök konversationer'; search.value = threadSearch;
       const list = el('div', null, 'client-thread-list');
       const inbox = el('div', null, 'client-inbox');
-      side.append(inbox, search, list, button('Arbetskö', () => { location.hash = 'queue'; }),
+      const tools = el('details', null, 'client-side-tools');
+      tools.append(el('summary', 'Klientverktyg'), button('Arbetskö', () => { location.hash = 'queue'; }),
         button('Hantera konton', showAccounts), button('DEV-releaser', showReleases));
+      side.append(inbox, search, el('h2', 'Projekt'), list, tools);
       sideParts = { search, list, inbox };
       search.oninput = () => { threadSearch = search.value; renderSide(); };
     }
     const { search, list, inbox } = sideParts;
-    inbox.replaceChildren(el('strong', 'Inkorg'));
-    inbox.append(el('small', (inboxPage?.unread || 0) + ' uppmärksamhetsbehov'));
-    for (const item of (inboxPage?.items || []).slice(0, 5))
-      inbox.append(button(inboxLabels[item.category] + ' · ' + item.title, () => call(() => openInboxTarget(item))));
-    inbox.append(button('Visa inkorg', showInbox));
+    inbox.replaceChildren();
+    const inboxButton = button('Inkorg · ' + (inboxPage?.unread || 0), showInbox);
+    inboxButton.setAttribute('aria-label', 'Visa inkorg, ' + (inboxPage?.unread || 0) + ' uppmärksamhetsbehov');
+    inbox.append(inboxButton);
+    if (inboxPage?.items?.length) {
+      const preview = el('details', null, 'client-inbox-preview');
+      preview.append(el('summary', 'Senaste behov'));
+      for (const item of inboxPage.items.slice(0, 3))
+        preview.append(button(inboxLabels[item.category] + ' · ' + item.title, () => call(() => openInboxTarget(item))));
+      inbox.append(preview);
+    }
     list.replaceChildren();
     const groups = new Map();
     for (const t of overview?.threads || []) {
@@ -608,6 +648,8 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       if (!groups.has(key)) groups.set(key, []); groups.get(key).push(t);
     }
     const projects = data()?.projects || [];
+    if (!search.value.trim()) for (const project of projects)
+      if (!groups.has(project.id)) groups.set(project.id, []);
     const sorted = [...groups].sort(([a], [b]) => Number(!b) - Number(!a) ||
       Number(Boolean(projects.find(p => p.id === b)?.pinned)) - Number(Boolean(projects.find(p => p.id === a)?.pinned)));
     for (const [key, threads] of sorted) {
@@ -617,6 +659,8 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       group.ontoggle = () => groupOpen.set(key, group.open);
       const summary = el('summary', name);
       if (project) {
+        const create = button('＋', e => { e.preventDefault(); e.stopPropagation(); newThread(true, project.id); });
+        create.title = 'Ny konversation i ' + name; create.setAttribute('aria-label', create.title);
         const pin = button(project.pinned ? 'Lossa projekt' : 'Fäst projekt', e => {
           e.preventDefault(); e.stopPropagation();
           void call(async () => {
@@ -624,25 +668,29 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
             project.pinned = result.preferences.pinnedProjects.includes(project.id); renderSide();
           });
         });
-        summary.append(pin);
+        summary.append(create, pin);
       }
       group.append(summary);
       for (const t of threads) {
-        const running = overview.turns?.[t.threadId];
-        const b = button((running ? '● ' : t.completedAt > (t.readAt || 0) ? '• ' : '') +
-          (t.title || t.threadId.slice(0, 12)), () => call(() => openThread(t)));
-        b.title = statusLabels[overview.status?.[t.threadId]] || 'Redo';
-        if (['waiting-approval','waiting-input','unknown','failed'].includes(overview.status?.[t.threadId]))
-          b.append(el('small', ' · ' + b.title));
+        const state = overview.status?.[t.threadId], running = overview.turns?.[t.threadId];
+        const unread = t.completedAt > (t.readAt || 0);
+        const b = button('', () => call(() => openThread(t)));
+        const badge = ['waiting-approval','waiting-input','unknown','failed'].includes(state) ? statusLabels[state] :
+          running ? 'Arbetar' : unread ? 'Oläst' : '';
+        b.append(el('span', t.title || t.threadId.slice(0, 12), 'client-thread-title'));
+        if (badge) b.append(el('small', badge, 'client-thread-badge ' + (running ? 'running' : state || 'unread')));
+        b.title = badge || 'Redo';
+        if (selected?.threadId === t.threadId) b.setAttribute('aria-current', 'page');
         b.className = 'client-thread' + (selected?.threadId === t.threadId ? ' selected' : '');
         group.append(b);
       }
       list.append(group);
     }
-    if (!groups.size) list.append(el('p', 'Inga konversationer ännu.', 'client-muted'));
+    if (!groups.size) list.append(el('p', 'Inga konversationer matchar.', 'client-muted'));
     accountDialog?.renderAccounts?.();
   }
-  function newThread() {
+  function newThread(navigate = true, projectId = '') {
+    if (navigate) setRoute(null);
     document.dispatchEvent(new Event('codex-navigation-selected'));
     saveDraft();
     toolbar.replaceChildren(); history.replaceChildren(); waits.replaceChildren(); requestNodes.clear();
@@ -653,6 +701,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     const intro = el('p', 'Välj projekt och beskriv vad Codex ska göra.', 'client-muted');
     const project = select('Projekt'); option(project, '', 'Välj projekt');
     for (const p of data()?.projects || []) option(project, p.id, p.name);
+    project.value = projectId;
     const projectLabel = el('label', 'Projekt'); projectLabel.append(project);
     const prompt = el('textarea'); prompt.rows = 7; prompt.placeholder = 'Vad vill du att Codex ska hjälpa till med?';
     const promptLabel = el('label', 'Meddelande'); promptLabel.append(prompt);
@@ -715,10 +764,11 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
           await refresh(); await openThread(fields);
           if ([...model.options].some(o => o.value === modelChoice)) model.value = modelChoice || '';
           setEfforts(); if (effortChoice) effort.value = effortChoice; mode.value = modeChoice; saveSettings();
-          input.value = value;
+          if (draftKey(selected) === draftKey(fields)) { input.value = value; saveDraft(); }
           await rpc('send', { ...fields, text: value, model: modelChoice, effort: effortChoice, mode: modeChoice, requestId: crypto.randomUUID() });
+          if (draftKey(selected) === draftKey(fields) && input.value === value) { input.value = ''; saveDraft(); }
+          try { if (sessionStorage.getItem('codex-new-draft') === value) sessionStorage.removeItem('codex-new-draft'); } catch {}
           await refresh().catch(() => {});
-          input.value = ''; try { sessionStorage.removeItem('codex-new-draft'); } catch {}
         } catch (error) {
           if (started) notice(friendly(error) + ' Kontrollera tråden före nytt försök.', true);
           else notice(friendly(error), true);
@@ -734,19 +784,31 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     const old = items.get(item.id);
     items.set(item.id, { ...old, ...item });
   }
-  async function openThread(t) {
+  async function openThread(t, navigate = true) {
+    if (navigate) setRoute(t);
     document.dispatchEvent(new Event('codex-navigation-selected'));
     saveDraft();
-    controls.prepend(model, effort, mode);
+    modelField.append(model); effortField.append(effort); modeField.append(mode);
     const version = ++selectionVersion;
     queueView = null; editingQueueId = null; ++queueLoading;
     selected = t; visibleItems = 300; restoreDraft(t, version);
     try { localStorage.setItem('codex-client-selected', JSON.stringify({ accountId: t.accountId, threadId: t.threadId })); } catch {}
-     items = new Map(); composer.hidden = false; opening = true;
-    const r = await rpc('read', { accountId: t.accountId, threadId: t.threadId });
-    if (version !== selectionVersion) return;
-    for (const turn of r.thread?.turns || []) for (const item of turn.items || []) putItem(item);
-    const snapshot = await rpc('overview', { accountId: t.accountId, threadId: t.threadId });
+    items = new Map(); composer.hidden = true; opening = true;
+    toolbar.replaceChildren(el('p', 'Öppnar konversation…', 'client-muted'));
+    history.replaceChildren(); waits.replaceChildren(); requestNodes.clear();
+    let r, snapshot;
+    try {
+      r = await rpc('read', { accountId: t.accountId, threadId: t.threadId });
+      if (version !== selectionVersion) return;
+      for (const turn of r.thread?.turns || []) for (const item of turn.items || []) putItem(item);
+      snapshot = await rpc('overview', { accountId: t.accountId, threadId: t.threadId });
+    } catch (error) {
+      if (version === selectionVersion) {
+        opening = false;
+        toolbar.replaceChildren(el('p', 'Konversationen kunde inte öppnas.'), button('Försök igen', () => call(() => openThread(t, false))));
+      }
+      throw error;
+    }
     if (version !== selectionVersion) return;
     for (const item of snapshot.live?.[t.threadId] || []) putItem(item);
     threadFloor = snapshot.sequence; opening = false;
@@ -762,7 +824,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     const context = el('div', null, 'client-context');
     context.append(el('strong', r.thread?.name || t.title || 'Konversation'),
       el('small', [projectName, tree?.branch || (meta.writable ? 'Separat arbetskopia' : 'Skrivskyddad'),
-        accountName, statusLabels[overview?.status?.[t.threadId]] || 'Redo'].filter(Boolean).join(' · ')));
+        accountName].filter(Boolean).join(' · ')));
     const runStatus = el('small'); runStatus.dataset.runStatus = ''; context.append(runStatus);
     const recoverButton = button('Återanslut', () => call(async () => {
       await rpc('resume', selectedFields()); await openThread(t);
@@ -774,7 +836,8 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       await refresh();
     }));
     compactButton.dataset.compact = '';
-    toolbar.replaceChildren(context,
+    const actions = el('details', null, 'client-thread-actions');
+    actions.append(el('summary', 'Åtgärder'),
       button('Fäst / lossa', () => {
         pinned = pinned.includes(t.threadId) ? pinned.filter(x => x !== t.threadId) : [...pinned, t.threadId];
         localStorage.setItem('codex-client-pins', JSON.stringify(pinned)); renderSide();
@@ -799,10 +862,12 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         await rpc('archive', selectedFields()); selected = null; composer.hidden = true;
         toolbar.replaceChildren(); history.replaceChildren(); await refresh();
       })));
+    toolbar.replaceChildren(context, actions);
+    composer.hidden = false;
     if (meta.writable) void call(async () => {
       const check = await rpc('release/check', { accountId:t.accountId, threadId:t.threadId });
       if (!check.eligible || version !== selectionVersion) return;
-      toolbar.append(button('Förbered DEV', () => call(async () => {
+      actions.append(button('Förbered DEV', () => call(async () => {
         if (!confirm('Förbered en DEV-release från arbetskopians committade HEAD?')) return;
         const candidate = await rpc('release/prepare', { accountId:t.accountId, threadId:t.threadId });
         notice('Förberedd ' + candidate.id + '. Öppna DEV-releaser för aktivering.');
@@ -919,6 +984,11 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     finally { submitting = false; updateContext(); }
   }
   composer.onsubmit = e => { e.preventDefault(); void submit(); };
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing && !send.disabled) {
+      e.preventDefault(); void submit();
+    }
+  });
   async function addImages(incoming) {
     const key = draftKey(selected);
     if (!key) return;
@@ -1007,9 +1077,20 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     await refresh(); epoch = overview.epoch; sequence = overview.sequence;
     let last;
     try { last = JSON.parse(localStorage.getItem('codex-client-selected') || 'null'); } catch {}
+    const params = new URLSearchParams(location.hash.split('?')[1] || '');
+    if (params.has('new')) { newThread(false); return; }
+    if (params.has('thread')) { await followRoute(); return; }
     const thread = overview.threads.find(t => t.threadId === last?.threadId && t.accountId === last?.accountId && !t.archived);
-    if (thread) await openThread(thread); else newThread();
+    if (thread) { setRoute(thread, true); await openThread(thread, false); } else newThread(false);
   });
   history.addEventListener('scroll', () => { if (!opening && selected) saveDraft(); }, { passive: true });
-  const timer = setInterval(() => { if (!host.isConnected) clearInterval(timer); else void poll(); }, 1000);
+  const timer = setInterval(() => {
+    if (!host.isConnected) dispose(); else void poll();
+  }, 1000);
+  function dispose() {
+    clearInterval(timer); document.removeEventListener('codex-client-route', onRoute);
+    document.removeEventListener('codex-client-unmount', dispose);
+    side.remove(); unmountLayout();
+  }
+  document.addEventListener('codex-client-unmount', dispose, { once:true });
 }

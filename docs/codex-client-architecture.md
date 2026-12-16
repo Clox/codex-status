@@ -296,3 +296,22 @@ startar en lokal syntetisk modell med en tillfällig profil. Godkännande- och
 transportproberna kräver dessutom verifierad syntetisk konfiguration.
 Den tidigare incidenten med automatisk klickning av ett pwd-godkännande
 är dokumenterad i föregående checkpoint.
+
+## Konversationsarbetsytan
+
+I DEV är konversationer ingångsvyn. Projekt, sökning och inkorg ligger i
+sidonavigeringen. Kontrollcentrets befintliga sidor finns under Kontrollcenter.
+På datorn kan navigationen döljas och dess bredd ändras med draghandtaget
+eller piltangenterna när handtaget har fokus. Dessa inställningar sparas
+lokalt per webbläsare. På små skärmar öppnas navigationen som en meny.
+
+En konversationslänk innehåller konto och tråd-id i URL-fragmentet.
+Bakåt och framåt byter vy utan att stoppa körningen. Historik och status
+hämtas från samma klienttjänst som tidigare. En otillgänglig tråd öppnas
+inte med ett annat konto. Meddelandefältet ligger kvar vid nederkanten.
+Modell, resonemang och arbetsläge finns i fältets inställningar. Ctrl+Enter
+eller Cmd+Enter skickar när en ny tur får startas.
+
+Navigering avmonterar den gamla vyn och dess lyssnare. Vid läsfel visas
+en möjlighet att försöka igen. Utkast och bilagor följer fortfarande sina
+tidigare lagrings- och behörighetsregler.
