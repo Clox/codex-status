@@ -1,7 +1,7 @@
 'use strict';
 
 const $ = id => document.getElementById(id);
-const nav = [['overview','Översikt','⌂'],['threads','Trådar','◷'],['worktrees','Worktrees','⑂'],
+const nav = [['client','Codex','◉'],['overview','Översikt','⌂'],['threads','Trådar','◷'],['worktrees','Worktrees','⑂'],
   ['projects','Projekt','▦'],['tasks','Utvecklingsuppgifter','◈'],['accounts','Konton och kvoter','◉'],
   ['instances','Desktop-instanser','▣'],['queue','Arbetskö','☷'],['settings','Inställningar','⚙']];
 const labels = { running:'Pågår', completed:'Körning klar', interrupted:'Avbruten', aborted:'Avbruten',
@@ -266,6 +266,12 @@ function setup() {
   $('service-label').textContent='DEV · skrivskyddade källor'; $('service-dot').classList.add('online');
   const root=$('page');root.replaceChildren();
   if(!state.ops) {root.append(empty('Läser lokala data…'));return;}
+  if(state.page==='client') {
+    const host=el('div',null,'client-host'); root.append(host);
+    import('/client.js').then(m=>{if(host.isConnected)m.mountClient(host, { request, data:()=>state.ops, notice });})
+      .catch(e=>notice(e.message,true));
+    return;
+  }
   if(columns[state.page]) setupTable(root);
   else {const content=el('div');content.id='content';root.append(content);}
   renderData();

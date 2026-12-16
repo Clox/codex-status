@@ -1,0 +1,91 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const { EventEmitter } = require('node:events');
+const { execFileSync } = require('node:child_process');
+const { ClientManager } = require('../lib/codex-client-manager');
+const { addProject } = require('../lib/codex-center');
+
+function fixture(t) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'client-test-'));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const project = path.join(root, 'project'); fs.mkdirSync(project);
+  execFileSync('git', ['init', '-q', project]);
+  execFileSync('git', ['-C', project, '-c', 'user.name=Test', '-c', 'user.email=test@example.test',
+    'commit', '-q', '--allow-empty', '-m', 'seed']);
+  const storePath = path.join(root, 'store.json');
+  addProject({ id: 'test', name: 'Test', path: project }, storePath);
+  const servers = [];
+  class Fake extends EventEmitter {
+    constructor(_binary, env) { super(); this.env = env; this.calls = []; servers.push(this); }
+    async initialize() { return this; }
+    async request(method, params) {
+      this.calls.push({ method, params });
+      if (method === 'account/read') return { account: { type: 'chatgpt', email: 'test@example.test' } };
+      if (method === 'account/rateLimits/read') return { ordinaryUsageAllowed: true };
+      if (method === 'thread/start') return { thread: { id: require('node:crypto').randomUUID() } };
+      if (method === 'thread/resume') return { thread: { status: { type: 'idle' } } };
+      if (method === 'turn/start') return { turn: { id: require('node:crypto').randomUUID() } };
+      if (method === 'thread/fork') return { thread: { id: require('node:crypto').randomUUID() } };
+      return {};
+    }
+    respond(id, result) { this.response = { id, result }; }
+    reject(id) { this.rejection = id; }
+    close() {}
+  }
+  const manager = new ClientManager({ root: path.join(root, 'client'), storePath,
+    serverFactory: (...args) => new Fake(...args) });
+  return { manager, servers, root, project, storePath };
+}
+
+test('isolated accounts, explicit selection and durable request deduplication', async t => {
+  const { manager: m, servers } = fixture(t);
+  const a = await m.dispatch({ action: 'register', name: 'A' });
+  const b = await m.dispatch({ action: 'register', name: 'B' });
+  await assert.rejects(m.dispatch({ action: 'start', projectId: 'test', requestId: 'start1' }), /ACCOUNT_SELECTION_REQUIRED/);
+  assert.notEqual(servers[0].env.CODEX_HOME, servers[1].env.CODEX_HOME);
+  const r = await m.dispatch({ action: 'start', accountId: a.id, projectId: 'test', requestId: 'start2' });
+  const fields = { accountId: a.id, threadId: r.thread.id };
+  await assert.rejects(m.dispatch({ action: 'read', ...fields, accountId: b.id }), /THREAD_NOT_OWNED/);
+  await m.dispatch({ action: 'send', ...fields, text: 'hello', requestId: 'message1' });
+  await assert.rejects(m.dispatch({ action: 'send', ...fields, text: 'hello', requestId: 'message1' }), /REQUEST_ALREADY_SENT/);
+  await assert.rejects(m.dispatch({ action: 'send', ...fields, text: 'hello', requestId: 'message2' }), /TURN_ALREADY_ACTIVE/);
+  await m.dispatch({ action: 'interrupt', ...fields });
+  servers[0].emit('notification', { method: 'turn/completed', params: { threadId: r.thread.id, turn: { id: 'turn' } } });
+  assert.equal((await m.dispatch({ action: 'overview' })).turns[r.thread.id], undefined);
+});
+
+test('approval requires an explicit response and unsupported requests are rejected', async t => {
+  const { manager: m, servers } = fixture(t);
+  const a = await m.dispatch({ action: 'register', name: 'A' });
+  await m.server(a.id);
+  const s = servers[0];
+  s.emit('request', { id: 8, method: 'item/commandExecution/requestApproval', params: { threadId: 'thread', command: 'pwd' } });
+  assert.equal(s.response, undefined);
+  const p = (await m.dispatch({ action: 'overview' })).pending[0];
+  await assert.rejects(m.dispatch({ action: 'respond', key: p.key, decision: 'acceptForSession' }), /INVALID_DECISION/);
+  await m.dispatch({ action: 'respond', key: p.key, decision: 'decline' });
+  assert.deepEqual(s.response, { id: 8, result: { decision: 'decline' } });
+  s.emit('request', { id: 9, method: 'item/tool/call', params: {} });
+  assert.equal(s.rejection, 9);
+});
+
+test('writing requires an unprotected registered worktree and reservation', async t => {
+  const { manager: m, project } = fixture(t);
+  const a = await m.dispatch({ action: 'register', name: 'A' });
+  await assert.rejects(m.dispatch({ action: 'start', accountId: a.id, projectId: 'test',
+    writable: true, requestId: 'start1' }), /WORKTREE_REQUIRED/);
+  const tree = await m.dispatch({ action: 'worktree', projectId: 'test' });
+  assert.notEqual(tree.path, project);
+  const r = await m.dispatch({ action: 'start', accountId: a.id, projectId: 'test',
+    worktreeId: tree.id, writable: true, requestId: 'start2' });
+  const meta = (await m.dispatch({ action: 'overview' })).threads.find(x => x.threadId === r.thread.id);
+  assert.equal(meta.writable, true);
+  assert.ok(meta.reservationId);
+  await assert.rejects(m.dispatch({ action: 'start', accountId: a.id, projectId: 'test',
+    worktreeId: tree.id, writable: true, requestId: 'start3' }), /WORKTREE_RESERVED/);
+});

@@ -1,0 +1,50 @@
+'use strict';
+
+const assert = require('node:assert/strict');
+const { AppServer } = require('../lib/codex-app-server');
+const binary = process.env.PROBE_CODEX;
+const env = { ...process.env };
+const cwd = process.cwd();
+async function connect() {
+  const server = new AppServer(binary, env, cwd);
+  server.on('request', m => {
+    if (['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(m.method))
+      server.respond(m.id, { decision: 'decline' });
+    else server.reject(m.id);
+  });
+  return server.initialize();
+}
+async function main() {
+  let server = await connect();
+  const events = [];
+  server.on('notification', e => events.push(e.method));
+  try {
+    await server.request('account/read', { refreshToken: false });
+    await server.request('model/list', { limit: 5 });
+    const start = await server.request('thread/start', { cwd, sandbox: 'read-only', approvalPolicy: 'on-request', approvalsReviewer: 'user' });
+    const threadId = start.thread.id;
+    const completion = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error('TURN_TIMEOUT')), 30000);
+      server.on('notification', m => {
+        if (m.method === 'turn/completed' && m.params.threadId === threadId) { clearTimeout(timer); resolve(m.params.turn); }
+      });
+    });
+    await server.request('turn/start', { threadId, input: [{ type: 'text', text: 'Synthetic probe' }] });
+    const turn = await completion;
+    assert.equal(turn.status, 'completed');
+    const read = await server.request('thread/read', { threadId, includeTurns: true });
+    assert.ok(read.thread.turns.length);
+    const fork = await server.request('thread/fork', { threadId, sandbox: 'read-only', approvalPolicy: 'on-request' });
+    assert.notEqual(fork.thread.id, threadId);
+    server.close();
+    server = await connect();
+    const resumed = await server.request('thread/resume', { threadId, sandbox: 'read-only', approvalPolicy: 'on-request' });
+    assert.equal(resumed.thread.id, threadId);
+    const list = await server.request('thread/list', { limit: 20 });
+    assert.ok(list.data.some(t => t.id === threadId));
+    console.log(JSON.stringify({ initialize: true, accountRead: true, models: true, start: true,
+      completed: true, read: true, fork: true, restartResume: true, list: true,
+      toolEvents: events.some(m => m === 'item/started'), streamingEvents: events.filter(m => m.includes('delta')).length }));
+  } finally { server.close(); }
+}
+main().catch(e => { console.error(e.message); process.exitCode = 1; });

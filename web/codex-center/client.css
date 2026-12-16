@@ -1,0 +1,13 @@
+.client-layout{display:grid;grid-template-columns:minmax(180px,250px) minmax(0,1fr);gap:16px;min-height:65vh}
+.client-side,.client-main{border:1px solid var(--border,#444);border-radius:12px;padding:14px;min-width:0}
+.client-side{display:flex;flex-direction:column;gap:10px}.client-side details,.client-account{margin:8px 0}
+.client-side summary,.client-item summary{cursor:pointer}.client-thread{display:block;width:100%;text-align:left;background:transparent;color:inherit;border:0;padding:8px;cursor:pointer;overflow-wrap:anywhere}
+.client-thread.selected{background:#5277b533;border-radius:6px}.client-main{display:flex;flex-direction:column;gap:12px}
+.client-toolbar,.client-controls{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.client-history{flex:1;max-height:60vh;overflow:auto;min-height:160px}.client-item{margin:12px 0;padding:10px;border-bottom:1px solid #8884}
+.client-composer textarea{width:100%;resize:vertical;box-sizing:border-box}.client-composer[hidden]{display:none}
+.client-layout input,.client-layout select,.client-layout textarea{color:inherit;background:transparent;border:1px solid #8886;border-radius:6px;padding:6px;max-width:100%}
+.client-layout option{color:#222;background:#fff}.client-code,.client-item pre{overflow:auto}.client-code{position:relative;background:#8882;padding:8px;border-radius:6px}
+.client-markdown pre{white-space:pre;overflow:auto}.client-markdown p{white-space:pre-wrap;overflow-wrap:anywhere}.client-markdown table{border-collapse:collapse}.client-markdown td,.client-markdown th{border:1px solid #8886;padding:5px}
+.client-request{border:1px solid #cb9448;padding:10px;border-radius:8px}.client-request pre{white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:850px){.client-layout{grid-template-columns:1fr}}
