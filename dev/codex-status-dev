@@ -5,6 +5,7 @@ base="${HOME}/.local/share/codex-status-dev"
 unit=codex-status-dev.service
 window_unit=codex-status-dev-window.service
 tray_unit=codex-status-dev-tray.service
+client_unit=codex-status-dev-client.service
 url=http://127.0.0.1:8767/
 
 start_tray() {
@@ -16,7 +17,18 @@ start_tray() {
     --dev /dev --proc /proc /usr/bin/python3 "$base/current/bin/codex-center-dev-tray.py" || true
 }
 
+start_client() {
+  if systemctl --user is-active --quiet "$client_unit"; then return; fi
+  local binary
+  binary=$(command -v codex) || { printf 'Codex saknas i PATH.\n' >&2; return 1; }
+  systemd-run --user --quiet --collect --unit="$client_unit" --property=Type=exec \
+    --setenv="CODEX_CLIENT_ROOT=$base/state/client" --setenv="CODEX_CENTER_STORE=$base/state/store.json" \
+    --setenv="CODEX_CLIENT_BINARY=$binary" "$dev_node" "$base/current/bin/codex-client-daemon.js"
+}
+
 start_service() {
+  source "$base/environment.sh"
+  start_client
   if ! systemctl --user is-active --quiet "$unit"; then
     # The host filesystem is read-only except for this DEV state directory.
     source "$base/environment.sh"
@@ -62,7 +74,7 @@ case "${1:-open}" in
     fi
     ;;
   stop)
-    systemctl --user stop "$tray_unit" "$window_unit" "$unit" 2>/dev/null || true
+    systemctl --user stop "$tray_unit" "$window_unit" "$unit" "$client_unit" 2>/dev/null || true
     ;;
   rollback)
     previous=$(readlink -f "$base/previous" || true)
@@ -70,7 +82,7 @@ case "${1:-open}" in
     [[ $previous == "$base"/releases/release.* && -x $previous/launcher && -n $current ]] || {
       printf 'Ingen tidigare DEV-version finns.\n' >&2; exit 1;
     }
-    systemctl --user stop "$tray_unit" "$window_unit" "$unit" 2>/dev/null || true
+    systemctl --user stop "$tray_unit" "$window_unit" "$unit" "$client_unit" 2>/dev/null || true
     install -m 0755 "$previous/launcher" "$base/bin/.launcher-next"
     ln -sfn "$previous" "$base/current"
     ln -sfn "$current" "$base/previous"
