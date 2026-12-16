@@ -30,36 +30,47 @@ Reservationen behålls för granskning. Git-loggen visar exakta checkpoints.
 ## Mobil och Tailscale
 
 Samma webbgränssnitt, klienttjänst, kontoprofiler och projektlager används.
-Mobilgatewayen lyssnar endast på loopback och kräver en lokalt genererad
-256-bitars parkopplingsnyckel. Sessioner har Secure-, HttpOnly- och
-SameSite=Strict-cookie och åtta timmars livslängd. POST kräver exakt
-konfigurerat HTTPS-ursprung. Gatewayen tillåter endast uttryckligen listade
-API-anrop och litar inte på vidarebefordrade identitetshuvuden. Det lokala
-kontrollcentrets administrationsåtgärder är inte exponerade via gatewayen.
+Mobilgatewayen lyssnar endast på loopback. Parkoppling använder en QR-kod
+eller en engångskod med tio tecken som gäller i fem minuter. Koder är
+engångsbruk och försök begränsas globalt. Enhetsuppgifter sparas i en privat
+fil med hashade autentiseringstoken. Cookies är Secure, HttpOnly och
+SameSite=Strict och gäller i högst 180 dagar. Återkallning får omedelbar
+effekt. Gatewayen tillåter endast uttryckligen listade API-anrop och litar
+inte på vidarebefordrade identitetshuvuden.
+
+Öppna Codex Status på datorn och välj Inställningar → Allmänt →
+Parkoppla mobil och hantera enheter. Skapa en kod och skanna QR-koden med
+mobilens kamera eller öppna adressen och skriv koden. Mobilen måste vara
+ansluten till Tailscale. Enheter kan återkallas i samma dialog. Kommandot
+`codex-status-dev mobile-code` skapar också en kort kod lokalt.
+
 Tailscale Serve ger privat HTTPS inom tailnet enligt dess åtkomstregler.
-Använd aldrig Funnel för denna tjänst.
+Använd aldrig Funnel för denna tjänst. Kontrollera befintlig konfiguration
+med `tailscale serve status` innan någon Serve-port ändras. Den frivilliga
+användartjänsten `codex-status-dev-mobile` startar gatewayen utan grafiskt
+fönster. Stoppa den med `systemctl --user stop codex-status-dev-mobile`.
+Utkast för bilagor och scrollposition förblir lokala per webbläsare.
 
-Efter säker DEV-aktivering kan användaren välja ett ledigt HTTPS-portnummer,
-kontrollera tailnet-regler och initiera med följande kommandon. Kontrollera
-först `tailscale serve status` så att befintliga tjänster lämnas orörda.
+Den tidigare gatewayen returnerade ett rått 403-svar för okända sidor,
+inklusive gamla /login och /logout vid GET. Detta återskapades med den
+tidigare releasen. Exakt vilken adress den rapporterade bakåtnavigeringen
+nådde finns inte i någon begärandelogg. Inloggning använder nu ett
+same-origin JSON-anrop och ersätter parkopplingssidan i historiken.
+Gamla sidrutter leder till huvudvyn eller parkoppling. API-fel behåller
+sina behörighetskontroller.
 
-```bash
-~/.local/share/codex-status-dev/bin/codex-status-dev mobile-init https://DIN-VARD.tailnet.ts.net:8447
-~/.local/share/codex-status-dev/bin/codex-status-dev mobile-code
-```
+PWA-manifest, ikoner och en service worker ger hemskärmsstöd. Endast
+offentliga offlineresurser cachas. Vid nätavbrott visas en anslutningsstatus
+eller en återanslutningssida. Historik och API-data hämtas från tjänsten.
+Gamla sessionscookies från den tidigare gatewayen kan inte migreras säkert.
+Enheterna behöver därför parkopplas en gång efter uppdateringen.
 
-Parkopplingsnyckeln visas endast av det uttryckliga lokala kommandot. Hantera
-den som ett lösenord. Installera den frivilliga användartjänsten från den
-aktiva releasens `systemd/codex-status-dev-mobile.service`, kör
-`systemctl --user daemon-reload` och `systemctl --user start codex-status-dev-mobile`.
-Tjänsten startar bakgrundsservern utan att öppna GUI. Konfigurera därefter
-privat Serve med `tailscale serve --bg --https=8447 http://127.0.0.1:8768`.
-Verifiera att status visar enbart tailnet och att rätt enheter tillåts.
-Stoppa gatewayen med `systemctl --user stop codex-status-dev-mobile`.
-Avsluta endast den egna Serve-konfigurationen med
-`tailscale serve --https=8447 off`. Ändra inte andra Serve-portar.
-Mobilen behöver Tailscale och parkopplingsnyckeln. Utkast är lokala per
-webbläsare, medan skickade meddelanden och körningar delas.
+Verifiering omfattade QR-avkodning med zbar, Chrome på desktop och
+mobilstorlek över lokal HTTPS, bakåt/framåt, QR- och kodparkoppling,
+återkallning, utloggning, service worker och simulerat nätavbrott med
+återanslutning. Säkerhetstester verifierade utgångstid, engångsbruk,
+begränsning av försök, beständig autentisering, återkallning, CSRF-skydd och
+spärrad fjärradministration. Fysisk mobil efter uppdateringen återstår.
 
 Se [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve).
 Ingen Serve- eller Funnel-konfiguration ändras av installationen.
@@ -141,7 +152,7 @@ utvecklingsprov kräver separat godkännande.
 Tailscale Serve är konfigurerad privat på port 8447 för DEV-gatewayen.
 HTTPS, parkoppling, delad översikt och avvisning av obehöriga anrop och
 främmande ursprung verifierades lokalt. En fysisk mobil har ännu inte provats.
-Användaren kan hämta parkopplingsnyckeln lokalt med `codex-status-dev mobile-code`.
+Den tidigare långa parkopplingsnyckeln ersätts av engångskoder och QR-koder.
 
 ## Godkänd aktivering och autentiserat prov 2026-12-16
 

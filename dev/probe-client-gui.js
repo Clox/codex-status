@@ -48,15 +48,19 @@ const bridge = http.createServer(async (req,res)=>{
   try { const result=await manager.dispatch(JSON.parse(body)); res.writeHead(200); res.end(JSON.stringify(result)); }
   catch(e) { res.writeHead(400); res.end(JSON.stringify({error:e.message})); }
 });
-let service, chrome, ws, gateway, tls;
+let service, chrome, ws, gateway, tls, pairingAdmin, networkUnavailable=false;
+const {MobilePairing,listenPairingAdmin}=require('../lib/codex-mobile-pairing');
+const pairing=new MobilePairing({root:path.join(root,'mobile'),origin:'https://test.ts.net'});
 const sleep = ms => new Promise(r=>setTimeout(r,ms));
 async function main() {
+  pairingAdmin=listenPairingAdmin(path.join(root,'mobile'),pairing);
+  await new Promise(r=>pairingAdmin.once('listening',r));
   const account=await manager.dispatch({action:'register',name:'Synthetic'});
   await manager.dispatch({action:'preference',accountId:account.id});
   await new Promise(r=>bridge.listen(path.join(client,'client.sock'),r));
   service=createCenterServer({port:0,sourceReadOnly:true,storePath:store,
     snapshotReader:()=>({generatedAt:new Date().toISOString()}),
-    operations:{view:()=>({generatedAt:new Date().toISOString(),projects:[{id:'test',name:'Test'}],tasks:[],worktrees:[]}),tray:()=>({})}});
+    operations:{view:()=>({generatedAt:new Date().toISOString(),projects:[{id:'test',name:'Test',counts:{threads:0,running:0,worktrees:0,activeTasks:0,attention:0}}],tasks:[],worktrees:[],preferences:{},inventory:{errors:[]}}),tray:()=>({})}});
   let url=await service.listen();
   if (process.env.MOBILE_GATEWAY) {
     const {createMobileGateway}=require('../lib/codex-mobile-gateway');
@@ -65,15 +69,18 @@ async function main() {
       '-days','1','-subj','/CN=test.ts.net'],{stdio:'ignore'});
     let gatewayPort;
     tls=https.createServer({key:fs.readFileSync(key),cert:fs.readFileSync(cert)},(req,res)=>{
+      if(networkUnavailable) { req.socket.destroy(); return; }
       const proxy=http.request({host:'127.0.0.1',port:gatewayPort,path:req.url,method:req.method,headers:req.headers},
         upstream=>{res.writeHead(upstream.statusCode,upstream.headers);upstream.pipe(res);});
       proxy.on('error',()=>{res.writeHead(502);res.end();});req.pipe(proxy);
     });
     await new Promise(r=>tls.listen(0,'127.0.0.1',r));
     const origin='https://test.ts.net:'+tls.address().port;
-    gateway=createMobileGateway({origin,pairingKey:'a'.repeat(64),upstreamPort:Number(new URL(url).port)});
+    pairing.origin=origin;
+    gateway=createMobileGateway({origin,pairing,upstreamPort:Number(new URL(url).port)});
     await new Promise(r=>gateway.listen(0,'127.0.0.1',r)); gatewayPort=gateway.address().port;
-    url=origin+'/';
+    const issued=pairing.issue();
+    url=origin+'/pair#code='+issued.code.replace('-', '');
   }
   const profile=path.join(root,'chrome');
   chrome=spawn(process.env.CHROME_BIN || 'google-chrome',['--headless=new','--no-sandbox','--disable-gpu',
@@ -88,7 +95,7 @@ async function main() {
   await new Promise((resolve,reject)=>{ws.onopen=resolve;ws.onerror=reject;});
   let id=0; const pending=new Map(), errors=[];
   ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.id){const p=pending.get(m.id);pending.delete(m.id);m.error?p.reject(Error(m.error.message)):p.resolve(m.result);}
-    else if(m.method==='Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.text);};
+    else if(m.method==='Runtime.exceptionThrown') errors.push(m.params.exceptionDetails.exception?.description || m.params.exceptionDetails.text);};
   const cdp=(method,params={})=>new Promise((resolve,reject)=>{const n=++id;pending.set(n,{resolve,reject});ws.send(JSON.stringify({id:n,method,params}));});
   await cdp('Runtime.enable');
   if (process.env.MOBILE) await cdp('Emulation.setDeviceMetricsOverride', {
@@ -98,10 +105,62 @@ async function main() {
     if(r.exceptionDetails) throw Error(r.exceptionDetails.text); return r.result.value;};
   const wait=async expression=>{for(let i=0;i<100;i++){if(await evaluate(expression))return;await sleep(100);}throw Error('GUI_TIMEOUT '+expression+' page='+await evaluate("location.href+' '+document.body.innerText.slice(0,200)"));};
   if (process.env.MOBILE_GATEWAY) {
-    await wait("!!document.querySelector('input[name=key]')");
-    await evaluate("document.querySelector('input[name=key]').value='a'.repeat(64); document.querySelector('form').requestSubmit()");
+    await wait("!!document.querySelector('#pair-code')?.value");
+    assert.equal(await evaluate("location.hash"),'');
+    await evaluate("document.querySelector('#device-name').value='Testmobil'; document.querySelector('#pair-form').requestSubmit()");
+  } else {
+    await wait("!!document.querySelector('#navigation .nav-item')");
+    await evaluate("location.hash='settings'");
+    await wait("[...document.querySelectorAll('button')].some(b=>b.textContent==='Parkoppla mobil och hantera enheter')");
+    await evaluate("[...document.querySelectorAll('button')].find(b=>b.textContent==='Parkoppla mobil och hantera enheter').click()");
+    await wait("!!document.querySelector('dialog[open]')");
+    await evaluate("[...document.querySelectorAll('dialog button')].find(b=>b.textContent==='Skapa engångskod').click()");
+    await wait("!!document.querySelector('dialog img')?.src.startsWith('data:image/svg+xml')");
+    const issued=await evaluate("document.querySelector('dialog img').nextElementSibling.textContent");
+    const token=pairing.exchange(issued,'Testtelefon');
+    await evaluate("[...document.querySelectorAll('dialog button')].find(b=>b.textContent==='Stäng').click(); [...document.querySelectorAll('button')].find(b=>b.textContent==='Parkoppla mobil och hantera enheter').click()");
+    await wait("[...document.querySelectorAll('dialog button')].some(b=>b.textContent==='Återkalla')");
+    await evaluate("window.confirm=()=>true; [...document.querySelectorAll('dialog button')].find(b=>b.textContent==='Återkalla').click()");
+    for(let i=0;i<50&&pairing.authenticate(token);i++) await sleep(100);
+    assert.equal(pairing.authenticate(token),false);
+    await evaluate("[...document.querySelectorAll('dialog button')].find(b=>b.textContent==='Stäng').click(); location.hash='client'");
   }
   await wait("!!document.querySelector('.client-new')");
+  await evaluate("location.hash='projects'");
+  await wait("location.hash==='#projects' && document.querySelector('#page-title').textContent!=='Codex'");
+  await evaluate("location.hash='client'");
+  await wait("!!document.querySelector('.client-new')");
+  await evaluate("history.back()");
+  await wait("location.hash==='#projects'");
+  await evaluate("history.forward()");
+  await wait("location.hash==='#client' && !!document.querySelector('.client-new')");
+  if (process.env.MOBILE_GATEWAY) {
+    await evaluate("location.assign('/login')");
+    await wait("location.pathname==='/' && !!document.querySelector('.client-new')");
+    assert.equal(pairing.list()[0].name,'Testmobil');
+    await wait("!!navigator.serviceWorker.controller");
+    const manifest=await cdp('Page.getAppManifest');
+    assert.equal(JSON.parse(manifest.data).display,'standalone');
+    const cached=await evaluate("(async()=>{const c=await caches.open('codex-status-offline-v1');return (await c.keys()).map(r=>new URL(r.url).pathname)})()");
+    assert.ok(cached.includes('/mobile-offline.html'));
+    assert.ok(cached.every(p=>!p.startsWith('/api/')));
+    await cdp('Network.enable');
+    networkUnavailable=true;
+    await cdp('Network.emulateNetworkConditions',{offline:true,latency:0,downloadThroughput:0,uploadThroughput:0});
+    await wait("!document.querySelector('#mobile-connection')?.hidden");
+    await cdp('Page.navigate',{url:new URL('/',url).href});
+    await wait("document.body?.dataset.offline==='true'");
+    networkUnavailable=false;
+    await cdp('Network.emulateNetworkConditions',{offline:false,latency:0,downloadThroughput:-1,uploadThroughput:-1});
+    await wait("!!document.querySelector('.client-new')");
+    await wait("document.querySelector('#mobile-connection')?.hidden===true");
+    await evaluate("document.querySelector('form[action=\"/logout\"]').requestSubmit()");
+    await wait("!!document.querySelector('#pair-code')");
+    assert.equal(pairing.list().length,0);
+    const manual=pairing.issue().code;
+    await evaluate("document.querySelector('#pair-code').value="+JSON.stringify(manual)+"; document.querySelector('#pair-form').requestSubmit()");
+    await wait("!!document.querySelector('.client-new')");
+  }
   if (process.env.MOBILE) {
     assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"),true);
     await evaluate("document.querySelector('#mobile-menu').click()");
@@ -148,10 +207,11 @@ async function main() {
   await evaluate("document.querySelector('.client-composer textarea').value=''; document.querySelector('.client-composer textarea').dispatchEvent(new Event('input')); [...document.querySelectorAll('.client-shared-draft button')].find(b=>b.textContent==='Hämta text').click()");
   await wait("document.querySelector('.client-composer textarea')?.value==='Beständigt utkast'");
   assert.deepEqual(errors,[]);
-  console.log(JSON.stringify({gui:true,mobile:!!process.env.MOBILE,gateway:!!process.env.MOBILE_GATEWAY,synthetic:true,questionAnswer:true,declinedApproval:true,steering:true,interruption:true,draftAfterReload:true,sharedDraft:true}));
+  console.log(JSON.stringify({gui:true,mobile:!!process.env.MOBILE,gateway:!!process.env.MOBILE_GATEWAY,synthetic:true,history:true,pairing:true,questionAnswer:true,declinedApproval:true,steering:true,interruption:true,draftAfterReload:true,sharedDraft:true}));
 }
 main().catch(e=>{console.error(e.stack);process.exitCode=1;}).finally(async()=>{
   ws?.close(); chrome?.kill('SIGTERM'); manager.close();
+  if(pairingAdmin) await new Promise(r=>pairingAdmin.close(r));
   if(tls) { tls.closeAllConnections(); await new Promise(r=>tls.close(r)); }
   if(gateway) { gateway.closeAllConnections(); await new Promise(r=>gateway.close(r)); }
   await new Promise(r=>bridge.close(r)); if(service) await service.close();

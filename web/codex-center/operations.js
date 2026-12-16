@@ -519,6 +519,39 @@ function accountsView() {
 }
 
 const settingsTabs=['Allmänt','Utseende','Desktop-instanser','Konton och AUTO','Projekt och Git-regler','Övervakning','Notiser','Integrationer','Terminalfunktioner','Diagnostik'];
+function mobilePairingDialog() {
+  const dialog=el('dialog',null,'client-dialog');
+  const heading=el('h2','Parkoppla mobil'), status=el('p',null,'hint'), devices=el('div'), code=el('div');
+  const run=async body=>{
+    try { return await request('/api/mobile-pairing',body); }
+    catch(e) { status.textContent=e.message==='PAIRING_UNAVAILABLE'?'Mobilgatewayen är inte tillgänglig.':e.message; return null; }
+  };
+  async function refresh() {
+    const list=await run({action:'list'}); if(!list)return;
+    devices.replaceChildren(el('h3','Parkopplade enheter'));
+    if(!list.length) devices.append(el('p','Inga parkopplade enheter.'));
+    for(const device of list) {
+      const row=el('div',null,'thread-row');
+      row.append(el('strong',device.name),el('small','Senast sedd '+date(device.lastSeen)),
+        btn('Återkalla',async()=>{
+          if(!confirm('Återkalla åtkomsten för '+device.name+'?'))return;
+          if(await run({action:'revoke',id:device.id}))await refresh();
+        }));
+      devices.append(row);
+    }
+  }
+  const issue=btn('Skapa engångskod',async()=>{
+    const result=await run({action:'issue'}); if(!result)return;
+    const image=el('img');image.src=result.qr;image.alt='QR-kod för parkoppling';image.width=220;image.height=220;
+    const address=el('a',result.origin);address.href=result.origin;
+    code.replaceChildren(image,el('p',result.code),el('small','Gäller till '+date(result.expires)+' och kan användas en gång.'),address);
+    status.textContent='Skanna med mobilens kamera eller skriv koden i parkopplingsvyn.';
+  });
+  dialog.append(heading,el('p','Anslut mobilen till Tailscale och öppna Codex Status-adressen.'),issue,code,status,devices,
+    btn('Stäng',()=>dialog.close()));
+  dialog.addEventListener('close',()=>dialog.remove(),{once:true});
+  document.body.append(dialog);dialog.showModal();void refresh();
+}
 function settingsView() {
   const root=el('div'), tabs=el('div',null,'tabs');
   for(const name of settingsTabs) tabs.append(btn(name,()=>{state.settingsTab=name;renderData();},'button'+(state.settingsTab===name?' active':'')));
@@ -531,6 +564,8 @@ function settingsView() {
   };
   if(state.settingsTab==='Allmänt') add(card,el('p','Codex Status DEV använder ett separat datalager. Verkliga profiler och projekt är skrivskyddade.','hint'),
     line('Uppdatering','Automatisk var 30:e sekund'),line('Git-inventering','Varannan minut i bakgrunden'));
+  if(state.settingsTab==='Allmänt' && !location.hostname.endsWith('.ts.net'))
+    card.append(btn('Parkoppla mobil och hantera enheter',mobilePairingDialog));
   if(state.settingsTab==='Utseende') card.append(toggle('Högre kontrast',!!saved.contrast,value=>{saved.contrast=value;persist();document.body.classList.toggle('contrast',value);}));
   if(state.settingsTab==='Desktop-instanser') for(const i of state.overview.instances) add(card,line(i.name,status(i.state)),el('p',i.id,'hint'));
   if(state.settingsTab==='Konton och AUTO') {
