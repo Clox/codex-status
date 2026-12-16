@@ -35,9 +35,9 @@ Desktop-projektet visas separat när källan anger det.
 
 ## Verifiering
 
-- Node-regression: 480 godkända, 1 överhoppat, 0 fel av 481.
+- Node-regression: 481 godkända, 1 överhoppat, 0 fel av 482.
 - Riktade tester täcker skyddade arbetskopior, ID-generering, CLI-spärrar,
-  aktivitetens ålder, historisk kvittering, isolerad AUTO-simulering och metadata.
+  aktivitetens ålder, historisk kvittering, isolerad AUTO-simulering och metadata. En isolerad test kontrollerar även rollback och bevarat tillstånd.
 - Visuell kontroll av alla huvudvyer med verkliga skrivskyddade data.
   Sökning, gruppering, detaljpaneler och skapandedialog kontrollerades.
 - I den aktuella inventeringen fanns 19 projekt, cirka 50 worktrees och
@@ -93,7 +93,7 @@ uppdateringen finns i `state/backups/store-before-operations.json` under DEV.
 
 `3df41b4` bygger operativa vyer och inventering. `a56c29e` tillför isolerad CLI,
 systemfält och AUTO-förhandsvisning. Slutliga ändringar och rapporten finns i
-checkpoint `ac4155a` på samma gren. `f362eff` korrigerar systemfältets polling.
+checkpoint `ac4155a` på samma gren. `f362eff` korrigerar systemfältets polling. `bd189d3` innehåller slutlig språkputs och verifiering.
 
 ---
 
