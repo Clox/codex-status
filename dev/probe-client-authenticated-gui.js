@@ -69,7 +69,20 @@ async function main() {
     }
     const status=state.status[thread.threadId];
     if(['completed','failed','interrupted','unknown'].includes(status)) {
-      console.log(JSON.stringify({threadId:thread.threadId,status,worktreeId:thread.worktreeId})); return;
+      const {readStore}=require('../lib/codex-center-store');
+      const tree=readStore(store).worktrees.find(w=>w.id===thread.worktreeId && w.projectId===id);
+      let verified=false;
+      if(status==='completed' && tree) {
+        try {
+          execFileSync('/usr/bin/bwrap',['--unshare-all','--die-with-parent','--ro-bind','/usr','/usr',
+            '--symlink','usr/bin','/bin','--symlink','usr/lib','/lib','--symlink','usr/lib64','/lib64',
+            '--ro-bind',process.execPath,'/node','--ro-bind',tree.path,'/project','--dev','/dev',
+            '--proc','/proc','--tmpfs','/tmp','--chdir','/project','/node','--test'],
+            {timeout:30000,stdio:'pipe'});
+          verified=true;
+        } catch { process.exitCode=1; }
+      }
+      console.log(JSON.stringify({threadId:thread.threadId,status,worktreeId:thread.worktreeId,isolatedTestPassed:verified})); return;
     }
   }
   console.log(JSON.stringify({timeout:true,threadId:thread?.threadId,workRetained:true}));
