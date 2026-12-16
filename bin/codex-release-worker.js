@@ -29,8 +29,15 @@ async function run(base, id, { runCommand = spawnSync, delay = sleep, now = Date
       if (!beginActivation()) return;
       const result = command('/bin/bash',[path.join(current,'bin','codex-release-activate.sh'),base,request.selection]);
       if (result.status === 0) break;
-      if (request.mode !== 'when-idle' || !String(result.stderr).includes('CLIENT_NOT_QUIESCENT') || now() >= deadline)
-        throw Error(String(result.stderr).includes('CLIENT_NOT_QUIESCENT') ? 'CLIENT_NOT_QUIESCENT' : 'RELEASE_ACTIVATION_FAILED');
+      const busy = String(result.stderr).includes('CLIENT_NOT_QUIESCENT');
+      if (!busy) {
+        // The switch may have failed after stopping services. Start the selected current release again.
+        const launcher = path.join(base,'bin','codex-status-dev');
+        command(launcher,['start']);
+        if (mobile) command('systemctl',['--user','start','codex-status-dev-mobile.service']);
+        throw Error('RELEASE_ACTIVATION_FAILED');
+      }
+      if (request.mode !== 'when-idle' || now() >= deadline) throw Error('CLIENT_NOT_QUIESCENT');
       save({state:'waiting',error:'CLIENT_NOT_QUIESCENT'});
       await delay(15000);
 

@@ -76,3 +76,15 @@ test('worker launch failure is persisted and cannot activate',t=>{
   assert.throws(()=>activation.requestActivation(base,'rollback','now','rollback',()=>{throw Error('no');}),/WORKER_START_FAILED/);
   assert.equal(activation.readRequest(base).state,'failed');
 });
+test('a failed switch attempts to restore services without retrying activation',async t=>{
+  const base = fixture(t), calls = [];
+  const request = activation.requestActivation(base,'rollback','when-idle','rollback',()=>{});
+  await run(base,request.id,{runCommand(file,args) {
+    calls.push([file,...args]);
+    if (file === '/bin/bash') return {status:1,stderr:'switch failed'};
+    return {status:0};
+  }});
+  assert.equal(activation.readRequest(base).error,'RELEASE_ACTIVATION_FAILED');
+  assert.equal(calls.filter(c=>c[0] === '/bin/bash').length,1);
+  assert.ok(calls.some(c=>c[0] === path.join(base,'bin','codex-status-dev') && c[1] === 'start'));
+});
