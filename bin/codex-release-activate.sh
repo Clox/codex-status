@@ -5,13 +5,21 @@ selection=${2:-staged}
 if [[ ${3:-} != locked ]]; then
   exec flock -n "$base/activation.lock" /bin/bash "$0" "$base" "$selection" locked
 fi
-if [[ $selection == staged ]]; then
+if [[ $selection == rollback ]]; then
+  staged=$(readlink -f "$base/previous" || true)
+  [[ $staged == "$base"/releases/release.* && -x $staged/launcher ]] || {
+    echo 'Ingen giltig återställningsversion.' >&2; exit 1;
+  }
+  if [[ -f $staged/prepared.json ]]; then
+    node "$base/current/bin/codex-client-release.js" verify "$base" "${staged##*/}" >/dev/null
+  fi
+elif [[ $selection == staged ]]; then
   staged=$(readlink -f "$base/staged" || true)
 else
   node "$base/current/bin/codex-client-release.js" verify "$base" "$selection" >/dev/null
   staged="$base/releases/$selection"
 fi
-[[ $staged == "$base"/releases/release.* && -x $staged/launcher && -f $staged/commit ]] || {
+[[ $(dirname -- "$staged") == "$base/releases" && ${staged##*/} =~ ^release\.[A-Za-z0-9]+$ && -x $staged/launcher && -f $staged/commit ]] || {
   echo 'Ingen giltig förberedd release.' >&2; exit 1;
 }
 current=$(readlink -f "$base/current" || true)
@@ -27,8 +35,10 @@ if systemctl --user is-active --quiet codex-status-dev-client.service; then
   node "$guard" "$base" maintenance-lock
   locked=1
 fi
-if [[ $selection != staged ]]; then
+if [[ $selection != staged && $selection != rollback ]]; then
   node "$current/bin/codex-client-release.js" verify "$base" "$selection" >/dev/null
+elif [[ $selection == rollback && -f $staged/prepared.json ]]; then
+  node "$current/bin/codex-client-release.js" verify "$base" "${staged##*/}" >/dev/null
 fi
 systemctl --user stop codex-status-dev-mobile.service codex-status-dev-tray.service codex-status-dev-window.service codex-status-dev.service codex-status-dev-client.service 2>/dev/null || true
 if systemctl --user is-active --quiet codex-status-dev-client.service; then
