@@ -52,19 +52,23 @@ threading.Thread(target=server.serve_forever, daemon=True).start()
 try:
     with tempfile.TemporaryDirectory(prefix='codex-client-probe-') as tmp:
         home = Path(tmp)
-        profile = home / 'codex'
-        profile.mkdir()
+        account_home = home / 'accounts' / 'one'
+        profile = account_home / 'codex'
+        profile.mkdir(parents=True)
+        (home / 'accounts' / 'other').mkdir()
         (profile / 'config.toml').write_text('model = "test-model"\nmodel_provider = "local_test"\n'
             '[model_providers.local_test]\nname = "Synthetic"\n'
             f'base_url = "http://127.0.0.1:{server.server_port}/v1"\n'
             'wire_api = "responses"\nrequires_openai_auth = false\n')
-        env = ['--setenv', 'HOME', tmp, '--setenv', 'CODEX_HOME', str(profile),
+        env = ['--setenv', 'HOME', str(account_home), '--setenv', 'PROBE_ISOLATED', '1', '--setenv', 'CODEX_HOME', str(profile),
                '--setenv', 'XDG_CONFIG_HOME', tmp + '/config', '--setenv', 'XDG_CACHE_HOME', tmp + '/cache',
                '--setenv', 'XDG_DATA_HOME', tmp + '/data', '--setenv', 'PATH', '/usr/local/bin:/usr/bin:/bin',
-               '--setenv', 'PROBE_CODEX', shutil.which('codex')]
-        subprocess.run(['/usr/bin/bwrap', '--ro-bind', '/', '/', '--tmpfs', '/tmp', '--bind', tmp, tmp,
+               '--setenv', 'PROBE_CODEX', shutil.which('codex'),
+               '--setenv', 'PROBE_MODEL_URL', f'http://127.0.0.1:{server.server_port}/v1']
+        prefix = ['/usr/bin/bwrap', '--ro-bind', '/', '/', '--tmpfs', '/tmp', '--bind', tmp, tmp,
                         '--dev', '/dev', '--proc', '/proc', '--unshare-pid', '--die-with-parent',
-                        '--clearenv', *env, '--chdir', tmp, shutil.which('node'),
-                        str(root / 'dev/probe-client-transport.js')], check=True, timeout=90)
+                        '--clearenv', *env, '--chdir', tmp, shutil.which('node')]
+        for script in ['probe-client-transport.js', 'probe-client-workflow.js']:
+            subprocess.run([*prefix, str(root / 'dev' / script)], check=True, timeout=90)
 finally:
     server.shutdown()

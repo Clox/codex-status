@@ -75,6 +75,8 @@ export function mountClient(host, { request, data, notice }) {
   const rpc = (action, fields = {}) => request('/api/client', { action, ...fields });
   let overview = null, selected = null, epoch = null, sequence = 0, items = new Map(), active = false;
   let models = [], images = [], pollBusy = false, selectionVersion = 0, pending = [], threadFloor = 0, opening = false;
+  const accountInfo = new Map(), loginInfo = new Map(), groupOpen = new Map();
+  let accountsOpen = false, threadSearch = '';
   let pinned = [];
   try { pinned = JSON.parse(localStorage.getItem('codex-client-pins') || '[]'); } catch {}
   const shell = el('div', null, 'client-layout'), side = el('aside', null, 'client-side');
@@ -118,7 +120,7 @@ export function mountClient(host, { request, data, notice }) {
   function renderSide() {
     side.replaceChildren();
     side.append(el('h2', 'Codex'), button('Ny tråd', () => newThread()));
-    const search = el('input'); search.placeholder = 'Sök trådar';
+    const search = el('input'); search.placeholder = 'Sök trådar'; search.value = threadSearch;
     const list = el('div'); side.append(search, list);
     function fill() {
       list.replaceChildren();
@@ -129,7 +131,8 @@ export function mountClient(host, { request, data, notice }) {
         if (!groups.has(key)) groups.set(key, []); groups.get(key).push(t);
       }
       for (const [name, threads] of groups) {
-        const group = el('details'); group.open = true; group.append(el('summary', name));
+        const group = el('details'); group.open = groupOpen.get(name) ?? true;
+        group.ontoggle = () => groupOpen.set(name, group.open); group.append(el('summary', name));
         for (const t of threads) {
           const running = overview.turns?.[t.threadId];
           const b = button((running ? '● ' : t.completedAt > (t.readAt || 0) ? '• ' : '') + (t.title || t.threadId.slice(0, 12)), () => call(() => openThread(t)));
@@ -142,31 +145,63 @@ export function mountClient(host, { request, data, notice }) {
         list.append(group);
       }
     }
-    search.oninput = fill; fill();
-    const accounts = el('details'); accounts.append(el('summary', 'Konton'));
+    search.oninput = () => { threadSearch = search.value; fill(); }; fill();
+    const accounts = el('details'); accounts.open = accountsOpen;
+    accounts.ontoggle = () => {
+      accountsOpen = accounts.open;
+      if (!accounts.open) return;
+      const missing = (overview?.accounts || []).filter(a => !accountInfo.has(a.id));
+      if (missing.length) {
+        for (const a of missing) accountInfo.set(a.id, null);
+        void call(async () => {
+          await Promise.all(missing.map(a => checkAccount(a.id).catch(() => accountInfo.set(a.id, null))));
+          renderSide();
+        });
+      }
+    };
+    accounts.append(el('summary', 'Konton'));
+    async function checkAccount(accountId) {
+      const r = await rpc('account', { accountId });
+      accountInfo.set(accountId, r); return r;
+    }
     for (const a of overview?.accounts || []) {
-      const row = el('div', null, 'client-account'); row.append(el('strong', a.name + (a.connected ? ' · ansluten' : '')));
-      row.append(button('Status', () => call(async () => {
-        const r = await rpc('account', { accountId: a.id });
-        const limits = r.limits?.rateLimits;
-        if (limits) row.append(el('pre', JSON.stringify(limits, null, 2)));
-        notice((r.account?.email || r.account?.type || 'Utloggad') + (r.limits?.ordinaryUsageAllowed === false ? ' · kvotbegränsad' : ''));
-      })), button('Logga in', () => call(async () => {
-        const r = await rpc('login', { accountId: a.id });
-        const url = safeLink(r.verificationUrl);
-        if (!url || !url.startsWith('https:')) throw Error('Ogiltig inloggningsadress');
-        const p = el('p', 'Kod: ' + r.userCode + ' ');
-        const link = el('a', 'Öppna inloggning'); link.href = url; link.target = '_blank'; link.rel = 'noopener noreferrer'; p.append(link); row.append(p);
-      })), button('Logga ut', () => call(async () => {
-        if (confirm('Logga ut detta testkonto?')) { await rpc('logout', { accountId: a.id }); await refresh(); }
-      })), button('Standardkonto', () => call(async () => { await rpc('preference', { accountId: a.id }); await refresh(); })));
+      const info = accountInfo.get(a.id);
+      const row = el('div', null, 'client-account');
+      row.append(el('strong', a.name + (overview.preferredAccount === a.id ? ' · standard' : '')),
+        el('p', info ? (info.account?.email || info.account?.type || 'Utloggad') : 'Status ej kontrollerad'));
+      row.append(button('Status', () => call(async () => { await checkAccount(a.id); renderSide(); })));
+      if (info?.account) {
+        if (info.limits?.rateLimits) row.append(el('pre', JSON.stringify(info.limits.rateLimits, null, 2)));
+        row.append(button('Logga ut', () => call(async () => {
+          if (!confirm('Logga ut detta testkonto?')) return;
+          await rpc('logout', { accountId: a.id }); loginInfo.delete(a.id);
+          await checkAccount(a.id); await refresh();
+        })), button('Standardkonto', () => call(async () => {
+          await rpc('preference', { accountId: a.id }); await refresh(); notice('Standardkonto valt');
+        })));
+      } else {
+        row.append(button('Logga in', () => call(async () => {
+          const r = await rpc('login', { accountId: a.id });
+          loginInfo.set(a.id, r.userCode); renderSide();
+        })));
+      }
+      if (loginInfo.has(a.id)) {
+        const p = el('p', 'Kod: ' + loginInfo.get(a.id) + ' ');
+        p.append(button('Öppna i standardwebbläsaren', () => call(async () => {
+          await rpc('open-login', { accountId: a.id });
+          notice('Inloggningen skickades till standardwebbläsaren');
+        }))); row.append(p);
+      }
       accounts.append(row);
     }
     const name = el('input'); name.placeholder = 'Namn på testkonto';
     accounts.append(name, button('Registrera', () => call(async () => {
-      await rpc('register', { name: name.value }); await refresh();
+      const a = await rpc('register', { name: name.value });
+      await checkAccount(a.id); await refresh(); notice('Testkonto registrerat');
     })));
-    accounts.append(button('Automatiskt val', () => call(async () => { await rpc('preference'); await refresh(); })));
+    accounts.append(button('Automatiskt val', () => call(async () => {
+      await rpc('preference'); await refresh(); notice('Automatiskt kontoval aktiverat');
+    })));
     side.append(accounts);
   }
   function newThread() {
@@ -179,11 +214,15 @@ export function mountClient(host, { request, data, notice }) {
     const account = select('Konto'); option(account, '', 'Automatiskt konto');
     for (const a of overview?.accounts || []) option(account, a.id, a.name);
     account.value = overview?.preferredAccount || '';
+    const task = select('Utvecklingsuppgift');
+    const title = el('input'); title.placeholder = 'Titel för ny utvecklingsuppgift';
     const write = el('input'); write.type = 'checkbox';
     const label = el('label', ' Skrivande arbete '); label.prepend(write);
     let extra = [];
     function trees() {
       tree.replaceChildren(); option(tree, '', 'Projektets arbetskatalog');
+      task.replaceChildren(); option(task, '', 'Ny utvecklingsuppgift');
+      for (const t of (data()?.tasks || []).filter(t => t.projectId === project.value)) option(task, t.id, t.title);
       for (const t of [...(data()?.worktrees || []), ...extra].filter(t => t.projectId === project.value))
         option(tree, t.id, t.branch || t.path);
     }
@@ -197,11 +236,19 @@ export function mountClient(host, { request, data, notice }) {
     }));
     const choices = el('div', null, 'client-controls');
     choices.append(model, effort);
-    toolbar.append(el('h2', 'Ny tråd'), project, tree, account, choices, label, createTree,
+    toolbar.append(el('h2', 'Ny tråd'), project, tree, account, choices, label, task, title, createTree,
       button('Starta tråd', () => call(async () => {
         if (!project.value) throw Error('Välj projekt först');
-        const r = await rpc('start', { projectId: project.value, worktreeId: tree.value || null,
-          writable: write.checked, accountId: account.value || null, model: model.value || null,
+        if (write.checked && !tree.value) throw Error('Välj en registrerad worktree eller skapa en ny');
+        let treeId = tree.value || null;
+        const chosen = (data()?.worktrees || []).find(t => t.id === treeId) || extra.find(t => t.id === treeId);
+        if (chosen && !chosen.registered) {
+          const registered = await rpc('register-tree', { projectId: project.value, path: chosen.path });
+          treeId = registered.id;
+        }
+        const r = await rpc('start', { projectId: project.value, worktreeId: treeId,
+          writable: write.checked, taskId: task.value || null, title: title.value || 'Codex-arbete',
+          accountId: account.value || null, model: model.value || null,
           requestId: crypto.randomUUID() });
         await refresh(); await openThread({ threadId: r.thread.id, accountId: r.accountId });
       })));
@@ -321,7 +368,13 @@ export function mountClient(host, { request, data, notice }) {
       let changed = false, refreshNeeded = false;
       for (const e of r.events) {
         const p = e.params || {};
-        if (e.method === 'account/login/completed') void loadModels(accountChoice());
+        if (e.method === 'account/login/completed') {
+          loginInfo.delete(e.accountId);
+          void call(async () => {
+            accountInfo.set(e.accountId, await rpc('account', { accountId: e.accountId }));
+            renderSide(); await loadModels(accountChoice());
+          });
+        }
         if (e.method === 'client/request' || e.method === 'serverRequest/resolved' ||
             e.method === 'turn/started' || e.method === 'turn/completed' || e.method.startsWith('account/')) refreshNeeded = true;
         if (opening || e.sequence <= threadFloor || !selected || p.threadId !== selected.threadId || e.accountId !== selected.accountId) continue;

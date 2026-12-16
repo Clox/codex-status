@@ -293,3 +293,11 @@ service, business logic, CLI, GUI, installer payloads, and automated tests.
 architecture notes, integration guidance, optional project instructions, and
 this status report. This final report update is committed after those two
 checkpoints.
+
+## Egen Codex-klient
+
+Den nya klienten finns på grenen `codex/status-client` i en dedikerad
+worktree. DEV har en integrerad konversationsvy och en separat lokal
+körningstjänst. Se [arkitektur och verifiering](codex-client-architecture.md)
+för protokollmatris, säkerhetsgränser, start och kvarstående arbete.
+Samordningsuppgiften `status-client` behåller sin reservation för granskning.

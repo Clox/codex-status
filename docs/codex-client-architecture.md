@@ -1,0 +1,158 @@
+# Codex Status DEV – egen klient
+
+## Leverans och start
+
+DEV har en ny sida, **Codex**, i samma navigering som kontrollcentret.
+Starta med `~/.local/share/codex-status-dev/bin/codex-status-dev open`.
+Välj Codex, öppna Konton, registrera ett testkonto och välj Logga in.
+Codex visar en engångskod och en officiell inloggningsadress.
+Välj Ny tråd, projekt och konto. Modeller och resonemangsnivåer hämtas från
+App Server för valt konto. Skapa worktree om arbetet ska skriva filer.
+Skicka meddelandet i konversationsvyn. Avbryt och Ge instruktion använder
+App Servers turn/interrupt respektive turn/steer.
+
+Ett stängt fönster stoppar inte tjänsten. Öppna DEV igen för att ansluta.
+**Codex Status DEV – Stoppa** stoppar också klienttjänsten och dess App
+Servers. En reservation förblir aktiv tills den granskas och frigörs manuellt.
+Rollback görs med `codex-status-dev rollback`. Föregående DEV-release
+bevaras, liksom DEV-tillståndet. Den ordinarie installationen är orörd.
+
+## Arkitektur
+
+- `web/codex-center/client.js` visar projektgrupper, lokala fästen,
+  konversationer, verktyg och väntande frågor. DOM skapas med textnoder.
+  Kod, tabeller och länkar renderas lokalt. Kontoinloggning öppnas genom systemets standardwebbläsare via ett uttryckligt klick. Länkar begränsas till HTTP(S).
+- Den befintliga DEV-tjänsten förmedlar en uttrycklig lista av åtgärder
+  via en lokal Unix-socket. HTTP kräver befintlig GUI-token, rätt värd och
+  tillåtet ursprung. Socket och token har privata filrättigheter.
+- `bin/codex-client-daemon.js` körs som separat användartjänst med egen
+  livscykel. `lib/codex-client-manager.js` hanterar konton, trådar,
+  körningar, reservationer, status och en begränsad granskningslogg.
+- `lib/codex-app-server.js` använder Codex stdio och JSON-RPC.
+  En App Server startas vid behov per konto och behålls tills tjänsten
+  stoppas eller processen avslutas. Inga externa WebSocket-lyssnare används.
+- Beständiga klientmetadata ligger i DEV:s `state/client/state.json`.
+  Konversationshistoriken ägs av Codex. Händelser i minnet ger direkt
+  status och strömning. En ny GUI-anslutning hämtar historik och aktuell
+  minnesbild. Efter tjänstekrasch markeras tidigare pågående arbete som
+  okänt tills Codex har kontrollerats.
+- Start- och meddelandeförsök journalförs före protokollanrop. Ett osäkert
+  försök skickas aldrig om automatiskt. Samma begärande-ID avvisas vid
+  upprepning. En tråd har högst ett pågående startanrop i klienten.
+
+## Version och protokoll
+
+Installerad CLI är 0.177.4. Scheman genererades med
+`codex app-server generate-json-schema --out DIR` och separat med
+`--experimental`. Default gav 110 klientanrop. Den experimentella
+varianten innehåller bland annat accountSession/list och switch,
+thread/settings/update och thread/readState/update. Klienten opt-in:ar inte
+till experimentalApi. Scheman ska genereras om vid versionsbyte.
+
+Källor är [officiell dokumentation](https://developers.openai.com/codex/app-server/)
+och [källkodens versionsbundna README](https://github.com/openai/codex/blob/rust-v0.177.4/codex-rs/app-server/README.md).
+
+| Område | Protokoll och verifiering |
+|---|---|
+| Autentisering | account/login/start med chatgptDeviceCode, account/read, logout. Schema verifierat, två tomma profiler startade. Interaktiv inloggning kräver användaren. |
+| Konto och kvot | account/read och account/rateLimits/read. UI visar tillgängliga gränser och återställningstider från svaret. |
+| Modeller och nivåer | model/list, supportedReasoningEfforts. Syntetiskt integrationstest genomfört. |
+| Trådar | thread/start, list, read, turns/list, resume, fork, archive, name/set. Start, listning, historik, förgrening och resume efter omstart verifierade med syntetisk modell. |
+| Körning | turn/start, steer, interrupt. Start och strömning verifierade mot installerad server. Avbrott och styrning behöver ytterligare praktiska tester. |
+| Verktyg och filer | item/started, completed och delta, turn/diff/updated. Verktygshändelser verifierade syntetiskt. Full visning av diffar och testresultat behöver förbättras. |
+| Godkännande och frågor | commandExecution och fileChange requestApproval samt tool/requestUserInput. Svar kräver ett uttryckligt användarval. Testat med simulerade serverhändelser. Övriga serverbegäranden avvisas. |
+| Sandbox | read-only som standard, workspace-write för registrerad och reserverad worktree, on-request och approvalsReviewer user. Full åtkomst erbjuds inte. |
+| MCP, underagenter och kompaktering | Servern har integrationer och händelser för dessa. Generisk verktygsvisning finns. Särskilda vyer och hela livscykeln är ännu ej verifierade. |
+| Bilder och Markdown | Bildinput via protokollets image-typ, begränsad i storlek och format. Text, kod, tabeller och länkar renderas med säkra DOM-noder. Andra bilagor saknar särskild vy. |
+| Fel och återhämtning | Processavbrott ger okänd status. Resume och historik efter serveromstart testade. Aktiv körning över tjänstekrasch kräver manuell kontroll. |
+
+## Konton och gränser
+
+Varje konto får en egen privat HOME och CODEX_HOME. Codex sköter
+autentiseringen med filbaserad lagring. App Server kör i en separat
+mount- och PID-namnrymd. Andra klientprofiler samt kända äldre
+autentiseringsfiler och kontopooler döljs där. Detta är ett extra skydd
+för kända platser och innebär ingen fullständig isolering från alla
+filer som användaren kan läsa. Codex egna sandlådor styr verktygsarbetet.
+Hemkataloger och autentiseringsfiler kopieras aldrig mellan konton.
+
+Automatiskt val använder ett uttryckligen valt standardkonto eller det
+enda verifierat inloggade kontot. Flera konton utan standard kräver ett
+manuellt val. Start blockeras om kontot uttryckligen rapporterar att
+ordinarie användning är begränsad. Ingen automatisk rotation vid kvotfel
+eller kringgång av kontovillkor finns. Val av modell och tillåtelse
+kontrolleras slutligt av Codex.
+
+En tråd är knuten till projekt, eventuell worktree och den kontoanknutna
+Codex-lagringen. Samma tråd återupptas i samma profil. Klienten flyttar
+inte historik eller autentisering mellan konton. Ett kontobyte för en
+befintlig tråd saknar verifierad säker metod här. Fork sker i samma
+profil. Två tomma profiler verifierades med separata App Server-processer.
+Två autentiserade konton kräver interaktiv verifiering.
+
+## Samordning och säkerhet
+
+Skrivande start kräver en registrerad, oskyddad worktree. Klienten skapar
+en tråd med workspace-write och reserverar arbetskopian genom den
+befintliga samordningen innan någon tur får startas. Vid reservationsfel
+blockeras trådens körningar för manuell granskning.
+Projektkontroll och reservationskontroll upprepas före skrivande turer.
+Ett uttryckligt klick kan skapa en ny Git-worktree på en ny gren.
+Läsning kräver ingen reservation. En reservation frigörs aldrig på grund
+av inaktivitet, processavslut eller avslutad modellkörning. Vid konflikt
+kan en skapad tråd finnas kvar i skrivskyddat läge för granskning.
+
+Verktygsresultat och konversationer används som text. De kan inte anropa
+GUI-åtgärder. Okända godkännandetyper avvisas. Loggen innehåller
+åtgärdsidentiteter och tider utan promptar eller autentiseringsdata.
+Serverhändelser kan innehålla känsligt innehåll och hålls därför i minnet.
+Den lokala användaren och processen med samma användaridentitet är
+förtroendegränsen för socketen.
+
+## Äldre integration och övergång
+
+Det externa @loongphy/codex-auth 0.2.10 erbjuder login, import, switch,
+registry, status, API- och AUTO-inställningar samt borttagning och städning.
+För nya klientprofiler ersätter App Servers inloggning, utloggning,
+kontoläsning och kvotavläsning dessa delar. Import och befintligt
+kontoregister behövs fortfarande för äldre installationer. Kvot- och
+prioriteringslogik kan återanvändas först när kontovillkoren tillåter det.
+Ingen automatisk import eller växling utförs.
+
+Desktop-observation, AT-SPI-navigering, kvitton och fortsättningsautomation
+behålls för externa trådar under övergången. För egna trådar ersätts de av
+App Server-händelser, direkta anrop och klientens läsmarkeringar. När
+verkliga konton och trådar har verifierats kan Desktop-start, GUI-navigering
+och externa fortsättningsmekanismer avvecklas stegvis.
+
+Inventering av nya klientprofiler använder thread/list och kan registrera
+enbart trådar vars arbetskatalog matchar ett känt projekt. Befintliga
+Desktop-trådar visas i den tidigare externa trådvyn. Direkt återanvändning
+av dessa kräver separat verifiering av profilägarskap och en godkänd plan.
+Ingen verklig tråd har flyttats eller migrerats.
+
+## Verifiering
+
+- Node-regression: 492 godkända, 1 överhoppat, 0 fel.
+- `node --test test/codex-client-manager.test.js` testar kontoåtskillnad,
+  ägarskap, dubbla begäranden, godkännanden och reservationer.
+- `python3 dev/probe-client-transport.py` kör installerad App Server mot
+  en lokal syntetisk modell i isolerade profiler. Två strömningsdelar,
+  verktyg, historiksidor, fork och resume efter omstart observerades. Hela klientflödet kördes också med två samtidiga syntetiska profiler och fortsatt arbete efter omstart.
+- Två tomma profiler startades samtidigt med den installerade binären.
+  Inga modellkvoter användes för dessa kontroller.
+- Den befintliga `dev/probe-codex-app-server.py` verifierade även att
+  läsning och resume inte ändrade lokala läskvitton i testet.
+- DEV startades och webbvyn kontrollerades i en separat headless Chrome.
+  [Skärmbild](codex-client-dev.png) visar den nya vyn.
+
+## Återstående arbete
+
+Verifiera interaktiv ChatGPT-inloggning och ett avgränsat modelltest per
+behörigt konto efter användarens godkännande. Testa verkliga godkännanden,
+avbrott, styrning, GUI-stängning under en körning och samtidiga konton.
+Förbättra återställning av väntande frågor efter omstart, diff- och
+testresultatvyer, stöd för fler bilagor samt teknisk verifiering av
+kontobunden historik. Automatisk kontoväxling, migrering och självständig
+schemaläggning är avstängda. Ingen merge eller produktionsdriftsättning
+har aktiverats.

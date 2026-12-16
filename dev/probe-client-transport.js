@@ -5,8 +5,9 @@ const { AppServer } = require('../lib/codex-app-server');
 const binary = process.env.PROBE_CODEX;
 const env = { ...process.env };
 const cwd = process.cwd();
+const isolation = process.env.PROBE_ISOLATED ? { home: env.HOME, accountsDir: require('node:path').dirname(env.HOME) } : null;
 async function connect() {
-  const server = new AppServer(binary, env, cwd);
+  const server = new AppServer(binary, env, cwd, isolation);
   server.on('request', m => {
     if (['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(m.method))
       server.respond(m.id, { decision: 'decline' });
@@ -23,6 +24,12 @@ async function main() {
     await server.request('model/list', { limit: 5 });
     const start = await server.request('thread/start', { cwd, sandbox: 'read-only', approvalPolicy: 'on-request', approvalsReviewer: 'user' });
     const threadId = start.thread.id;
+    const initial = await server.request('thread/read', { threadId, includeTurns: true });
+    assert.equal(initial.thread.turns.length, 0);
+    const liveResume = await server.request('thread/resume', { threadId, sandbox: 'read-only', approvalPolicy: 'on-request' });
+    assert.equal(liveResume.thread.id, threadId);
+    const writable = await server.request('thread/start', { cwd, sandbox: 'workspace-write', approvalPolicy: 'on-request' });
+    assert.equal(writable.sandbox.type, 'workspaceWrite');
     const completion = new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(Error('TURN_TIMEOUT')), 30000);
       server.on('notification', m => {

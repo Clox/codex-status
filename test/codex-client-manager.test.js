@@ -89,3 +89,20 @@ test('writing requires an unprotected registered worktree and reservation', asyn
   await assert.rejects(m.dispatch({ action: 'start', accountId: a.id, projectId: 'test',
     worktreeId: tree.id, writable: true, requestId: 'start3' }), /WORKTREE_RESERVED/);
 });
+
+test('mount namespace hides other client and legacy credentials', t => {
+  const { root } = fixture(t);
+  const accountsDir = path.join(root, 'accounts');
+  const home = path.join(accountsDir, 'a');
+  const other = path.join(accountsDir, 'b');
+  fs.mkdirSync(home, { recursive: true }); fs.mkdirSync(other);
+  fs.writeFileSync(path.join(home, 'marker'), 'a'); fs.writeFileSync(path.join(other, 'marker'), 'b');
+  const legacy = path.join(root, 'legacy.json'); fs.writeFileSync(legacy, 'synthetic');
+  const { isolatedLaunch } = require('../lib/codex-app-server');
+  const launch = isolatedLaunch('/bin/sh', ['-c',
+    'test -f "$1/a/marker" && test ! -e "$1/b/marker" && test ! -s "$2"', 'sh', accountsDir, legacy],
+    { accountsDir, home, legacyPaths: [legacy] });
+  const result = require('node:child_process').spawnSync(launch.binary, launch.args);
+  assert.equal(result.status, 0);
+  assert.equal(fs.readFileSync(legacy, 'utf8'), 'synthetic');
+});
