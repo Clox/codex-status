@@ -149,9 +149,12 @@ Ingen verklig tråd har flyttats eller migrerats.
   Inga modellkvoter användes för dessa kontroller.
 - Den befintliga `dev/probe-codex-app-server.py` verifierade även att
   läsning och resume inte ändrade lokala läskvitton i testet.
-- Ett autentiserat konto verifierades med ett skrivskyddat modelltest.
-  Första försöket avbröts för tidigt av felaktig aktivitetsklassning.
-  Efter uttryckligt godkänt omtest kom svaret OK. Inga verktyg kördes.
+- Fyra separata ChatGPT-identiteter verifierades som inloggade.
+- Det första kontots skrivskyddade modelltest avbröts först av felaktig
+  aktivitetsklassning. Ett uttryckligen godkänt omtest gav OK.
+- Två ytterligare konton körde varsitt skrivskyddat OK-test samtidigt.
+  Överlappande körningar observerades, båda slutfördes och inga verktyg kördes.
+  Det fjärde kontot verifierades inloggat utan modellförfrågan.
 - DEV startades och webbvyn kontrollerades i separat headless Chrome.
   Dialogens textfält behöll fokus och innehåll under statusuppdatering.
   Historiken för testtråden öppnades utan JavaScript-fel.
@@ -159,8 +162,7 @@ Ingen verklig tråd har flyttats eller migrerats.
 
 ## Återstående arbete
 
-Verifiera ett andra separat autentiserat konto och dess avgränsade
-modelltest när användaren har loggat in. Testa verkliga godkännanden,
+Testa verkliga godkännanden,
 avbrott, styrning, GUI-stängning under en körning och samtidiga konton.
 Förbättra återställning av väntande frågor efter omstart, diff- och
 testresultatvyer, stöd för fler bilagor samt teknisk verifiering av

@@ -301,3 +301,8 @@ worktree. DEV har en integrerad konversationsvy och en separat lokal
 körningstjänst. Se [arkitektur och verifiering](codex-client-architecture.md)
 för protokollmatris, säkerhetsgränser, start och kvarstående arbete.
 Samordningsuppgiften `status-client` behåller sin reservation för granskning.
+
+
+Fyra separata konton verifierades som inloggade. Två samtidiga
+skrivskyddade modellkörningar slutfördes med OK och utan verktyg.
+Det fjärde kontot testades enbart för inloggning.
