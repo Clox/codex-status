@@ -79,3 +79,21 @@ syntetiska protokollhändelser. Sätt `MOBILE=1` för 390 × 844 och
 `python3 dev/probe-client-transport.py` och
 `python3 dev/probe-client-approval.py` använder installerad App Server mot
 syntetisk modell. Dessa prov använder ingen riktig modellkvot.
+
+## Verifiering av release a02588e
+
+- `node --test test/*.test.js` gav 504 godkända, 1 överhoppat,
+  0 fel av 505. Windows-provet kräver Windows.
+- Installerad Codex 0.177.4 körde transport- och godkännandeproven mot
+  lokal syntetisk modell. Två samtidiga profiler, verktyg, strömning, fork,
+  omstart, resume, nekat godkännande och avbrott verifierades.
+- Chrome med syntetiska klienthändelser verifierade desktop och 390 × 844.
+  Mobilprovet gick även genom lokal HTTPS-gateway med testcertifikat och
+  parkoppling. Frågor, nekande, styrning, avbrott och utkast efter omladdning
+  verifierades. Detta är inte ett prov från en verklig mobil eller Tailscale.
+- DEV-release `release.gWZNSAmJ` förbereddes från `a02588e`.
+  Den isolerade releasens daemon och underhållslås provades med temporärt
+  tillstånd. Aktiv release och tjänster lämnades orörda.
+- Första aktivering av den äldre aktiva klienten kräver manuellt stopp
+  efter kontroll eftersom den saknar underhållslåset. Ett verkligt
+  autentiserat utvecklingsprov återstår.
