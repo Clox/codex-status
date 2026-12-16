@@ -90,6 +90,7 @@ function openDetail(type,id,instance) {
       line('Senaste aktivitet',date(item.lastActivityAt)),line('Lässtatus','Okänd'),line('Desktop-instans',item.instanceName));
     if(item.project) add(box,section('Utvecklingsprojekt',relation(item.project.name,'projects',item.project.id)));
     if(item.desktopProjectName) box.append(line('Desktop-projekt',item.desktopProjectName));
+    if(item.inferredProject?.name && item.inferredProject.id!==item.project?.id) box.append(line('Arbetskatalogens projekt',item.inferredProject.name));
     if(item.worktreeId) add(box,section('Worktree',relation(tree(item.worktreeId)?.branch||'Öppna worktree','worktrees',item.worktreeId)));
     if(item.task) add(box,section('Uppgift',relation(item.task.title,'tasks',item.task.id)));
     const controls=el('div',null,'actions');
@@ -176,7 +177,7 @@ function taskForm() {
   v=>post('/api/tasks',{...v,quireId:v.quireId||null,origin:'manual'}));
 }
 function linkForm(t,what) {
-  const opts=what==='thread'?state.ops.threads.filter(x=>x.project?.id===t.projectId).map(x=>[x.id,x.title||x.id]):
+  const opts=what==='thread'?state.ops.threads.filter(x=>!x.task||x.task.id===t.id).map(x=>[x.id,(x.title||x.id)+' · '+x.instanceName]):
     state.ops.worktrees.filter(x=>x.projectId===t.projectId).map(x=>[x.id,x.branch||x.path]);
   formDialog(what==='thread'?'Koppla befintlig tråd':'Koppla worktree',[{name:'id',label:what==='thread'?'Tråd':'Worktree',options:opts,required:true}],
     v=>post('/api/tasks/'+encodeURIComponent(t.id)+'/'+(what==='thread'?'link-thread':'assign-worktree'),
@@ -420,13 +421,15 @@ function accountsView() {
   for(const a of view.accounts||[]) {const k=a.accountGroupRef||a.instanceId+':'+a.label;if(!grouped.has(k))grouped.set(k,[]);grouped.get(k).push(a);}
   for(const rows of grouped.values()) {
     const card=el('section',null,'card section');card.append(el('h2',rows[0].label));
-    const table=el('table'), head=el('tr');for(const s of ['Instans','5 timmar','Vecka','Verifiering'])head.append(el('th',s));table.append(add(el('thead'),head));
+    const table=el('table'), head=el('tr');for(const s of ['Instans','5 timmar','Vecka','Verifiering','Förhandsvisning'])head.append(el('th',s));table.append(add(el('thead'),head));
     const body=el('tbody');
     for(const a of rows) {
       const row=el('tr');add(row,add(el('td'),el('div',a.instanceName),a.active?pill('active'):null),
         add(el('td'),quotaCell(a.fiveHourRemaining,a.fiveHourResetAt)),add(el('td'),quotaCell(a.weeklyRemaining,a.weeklyResetAt)),
         add(el('td'),pill(a.usageQuality),el('div',date(a.lastSuccessAt),'hint'),
-          details('Exakt återställning',el('div','5 h '+date(a.fiveHourResetAt?Number(a.fiveHourResetAt)*1000:null)+' · vecka '+date(a.weeklyResetAt?Number(a.weeklyResetAt)*1000:null),'hint'))));
+          details('Exakt återställning',el('div','5 h '+date(a.fiveHourResetAt?Number(a.fiveHourResetAt)*1000:null)+' · vecka '+date(a.weeklyResetAt?Number(a.weeklyResetAt)*1000:null),'hint'))),
+        add(el('td'),btn('Simulera kontoval',async()=>{const r=await action({type:'preview-account',id:a.accountRef});
+          notice((r.active?'Redan aktivt':'Inte aktivt')+' · '+status(r.quality)+' · '+r.reason); })));
       body.append(row);
     }
     table.append(body);card.append(add(el('div',null,'table-wrap'),table));root.append(card);
@@ -455,6 +458,13 @@ function settingsView() {
       el('p','Simuleringen sparas endast i DEV. Den startar ingen schemaläggning eller fortsättning.','hint'),
       toggle('Simulera AUTO HEADLESS',prefs.autoSimulation==='HEADLESS',v=>action({type:'preferences',autoSimulation:v?'HEADLESS':'OFF'})),
       btn('Visa konton och kvoter',()=>goto('accounts')));
+    const select=el('select');select.setAttribute('aria-label','Instans för AUTO-simulering');
+    for(const i of state.overview.instances) {const o=el('option',i.name);o.value=i.id;select.append(o);}
+    if(saved.autoInstance)select.value=saved.autoInstance;
+    select.onchange=()=>{saved.autoInstance=select.value;persist();};
+    add(card,select,btn('Förhandsvisa AUTO-beslut',async()=>{const r=await action({type:'preview-auto',instanceId:select.value});
+      const actions={disabled:'Avstängd',blocked:'Blockerad',waiting:'Väntar',idle:'Ingen kandidat',resume:'Fortsättning föreslagen'};
+      notice((actions[r.action]||r.action)+' · '+(r.reason||'Inga åtgärder utförda')+' · '+r.candidateCount+' kandidater');}));
   }
   if(state.settingsTab==='Projekt och Git-regler') add(card,el('p','Öppna ett projekt för att ange kanoniska grenar. Huvudarbetskopior och angivna skyddsgrenar kan inte reserveras i DEV.','hint'),
     btn('Visa projekt',()=>goto('projects')));

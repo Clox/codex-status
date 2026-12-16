@@ -31,12 +31,15 @@ async function main() {
   });
   await firstSummary;
   let threadView = null;
+  let accountView = null;
   const operations = createOperations({ storePath, loc, workerPath: path.join(__dirname, 'codex-center-dev-inventory.js'),
-    getThreads: () => threadView });
+    getThreads: () => threadView, getAccounts: () => accountView });
   const snapshotReader = options => {
     threadView = readThreads({ loc, storePath });
-    return buildSnapshot({ ...options, threadView, instanceSummary:
+    const snapshot = buildSnapshot({ ...options, threadView, instanceSummary:
       Date.now() - summaryAt < 75_000 ? summary : summary.map(item => ({ ...item, state: 'unknown' })) });
+    accountView = snapshot.accountView;
+    return snapshot;
   };
   const discoverProjects = () => operations.action({ type: 'refresh' });
   const service = createCenterServer({ port: 8767, sourceReadOnly: true, loc, storePath, discoverProjects, snapshotReader, operations });

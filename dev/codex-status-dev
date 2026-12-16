@@ -4,7 +4,17 @@ set -euo pipefail
 base="${HOME}/.local/share/codex-status-dev"
 unit=codex-status-dev.service
 window_unit=codex-status-dev-window.service
+tray_unit=codex-status-dev-tray.service
 url=http://127.0.0.1:8767/
+
+start_tray() {
+  if systemctl --user is-active --quiet "$tray_unit" || [[ -z ${DISPLAY:-} ]]; then return; fi
+  # The tray reads only the local DEV API and writes its notification history in DEV state.
+  systemd-run --user --quiet --collect --unit="$tray_unit" --property=Type=exec \
+    --setenv=GSETTINGS_BACKEND=memory --setenv="XDG_CACHE_HOME=$base/state/tray-cache" \
+    /usr/bin/bwrap --die-with-parent --ro-bind / / --bind "$base/state" "$base/state" \
+    --dev /dev --proc /proc /usr/bin/python3 "$base/current/bin/codex-center-dev-tray.py" || true
+}
 
 start_service() {
   if ! systemctl --user is-active --quiet "$unit"; then
@@ -17,7 +27,7 @@ start_service() {
       /bin/bash "$base/current/bin/codex-center-dev-run"
   fi
   for ((attempt=0; attempt<120; attempt++)); do
-    if [[ $(curl --silent --fail --max-time 1 "${url}api/bootstrap" 2>/dev/null || true) == *'"sourceReadOnly":true'* ]] && systemctl --user is-active --quiet "$unit"; then return; fi
+    if [[ $(curl --silent --fail --max-time 1 "${url}api/bootstrap" 2>/dev/null || true) == *'"sourceReadOnly":true'* ]] && systemctl --user is-active --quiet "$unit"; then start_tray; return; fi
     if ! systemctl --user is-active --quiet "$unit"; then break; fi
     sleep 1
   done
@@ -27,8 +37,15 @@ start_service() {
 
 case "${1:-open}" in
   start) start_service ;;
-  open)
+  open|focus)
+    fragment=''
+    if [[ ${1:-open} == focus ]]; then
+      fragment=${2:-}
+      [[ $fragment =~ ^(threads|tasks|projects|worktrees)\?[a-zA-Z0-9_%=\&.-]+$ ]] || exit 64
+      url="${url}#${fragment}"
+    fi
     start_service
+    if [[ -z $fragment ]] && command -v wmctrl >/dev/null && wmctrl -a 'Codex Status DEV' 2>/dev/null; then exit 0; fi
     browser=''
     for candidate in google-chrome chromium chromium-browser microsoft-edge; do
       if command -v "$candidate" >/dev/null 2>&1; then browser=$(command -v "$candidate"); break; fi
@@ -45,8 +62,16 @@ case "${1:-open}" in
     fi
     ;;
   stop)
-    systemctl --user stop "$window_unit" "$unit" 2>/dev/null || true
+    systemctl --user stop "$tray_unit" "$window_unit" "$unit" 2>/dev/null || true
+    ;;
+  cli)
+    shift
+    source "$base/environment.sh"
+    exec /usr/bin/bwrap --die-with-parent --ro-bind / / --bind "$base/state" "$base/state" \
+      --tmpfs /tmp --dev /dev --proc /proc --unsetenv NODE_OPTIONS --unsetenv LD_PRELOAD \
+      --setenv CODEX_CENTER_DEV 1 --setenv CODEX_CENTER_STORE "$base/state/store.json" \
+      --setenv GIT_OPTIONAL_LOCKS 0 "$dev_node" "$base/current/bin/codex-center" "$@"
     ;;
   status) systemctl --user status --no-pager "$unit" ;;
-  *) printf 'Usage: %s {open|start|stop|status}\n' "$0" >&2; exit 64 ;;
+  *) printf 'Usage: %s {open|start|stop|status|cli|focus}\n' "$0" >&2; exit 64 ;;
 esac

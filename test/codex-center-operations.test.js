@@ -48,9 +48,18 @@ test('protected checkouts cannot be reserved and generated task IDs are valid',t
   assert.doesNotThrow(()=>guardReservation(storePath,feature.id));
   const task=createTask({projectId:project.id,title:'Test task'},storePath);
   assert.match(task.id,/^task-[a-f0-9-]+$/);assert.equal(task.origin,'manual');
+  const cli=path.join(__dirname,'..','bin','codex-center');
+  const env={...process.env,CODEX_CENTER_DEV:'1',CODEX_CENTER_STORE:storePath};
+  const added=spawnSync(process.execPath,[cli,'task','add','--project',project.id,'--title','CLI task'],{env,encoding:'utf8'});
+  assert.equal(added.status,0,added.stderr);
+  assert.equal(JSON.parse(added.stdout).origin,'cli');
+  const forbidden=spawnSync(process.execPath,[cli,'open-instance','default'],{env,encoding:'utf8'});
+  assert.notEqual(forbidden.status,0);assert.match(forbidden.stderr,/DEV_COMMAND_DISABLED/);
+  const reserved=spawnSync(process.execPath,[cli,'reserve',main.id],{env,encoding:'utf8'});
+  assert.notEqual(reserved.status,0);assert.match(reserved.stderr,/WORKTREE_PROTECTED/);
   const prefs={pinnedThreads:[],pinnedProjects:[],hiddenProjects:[],acknowledgements:{}};
   const view=aggregate({store:readStore(storePath),threadView:{threads:[]},inventory:{worktrees:[]},prefs});
-  assert.equal(view.projects[0].counts.activeTasks,1);
+  assert.equal(view.projects[0].counts.activeTasks,2);
 });
 test('DEV preferences persist separately and reject unsupported actions',t=>{
   const root=temp(t), storePath=path.join(root,'state','store.json');
@@ -64,5 +73,27 @@ test('DEV preferences persist separately and reject unsupported actions',t=>{
     assert.deepEqual(ops.view().preferences.pinnedProjects,['example']);
     assert.equal(ops.tray().notifications,true);
     assert.throws(()=>ops.action({type:'switch-account'}),/INVALID_OPERATION/);
+  } finally {ops.close();}
+});
+
+test('AUTO and account previews use isolated source data without changing it',t=>{
+  const root=temp(t), home=path.join(root,'codex'), config=path.join(root,'config'), cache=path.join(root,'cache');
+  const loc={home:root,configHome:config,cacheHome:cache,dataHome:path.join(root,'data'),
+    registry:path.join(config,'codex-status','instances.json'),legacyConfig:path.join(config,'accounts.conf')};
+  for(const dir of [home,path.join(home,'accounts'),config,path.join(cache,'codex-account-switcher'),path.join(root,'state')])
+    fs.mkdirSync(dir,{recursive:true});
+  fs.writeFileSync(loc.legacyConfig,'CODEX_HOME='+home+'\n');
+  const files=[[path.join(home,'accounts','registry.json'),'{"accounts":[]}'],
+    [path.join(home,'auth.json'),'{}'],[path.join(cache,'codex-account-switcher','usage.json'),'{}']];
+  for(const [file,value] of files)fs.writeFileSync(file,value);
+  const worker=path.join(root,'worker.js');fs.writeFileSync(worker,'process.send({worktrees:[],errors:[],updatedAt:Date.now()});');
+  const ops=createOperations({storePath:path.join(root,'state','store.json'),loc,workerPath:worker,
+    getThreads:()=>({threads:[]}),getAccounts:()=>({accounts:[{accountRef:'opaque',active:true,usageQuality:'verified'}]})});
+  try {
+    assert.equal(ops.action({type:'preview-account',id:'opaque'}).active,true);
+    assert.equal(ops.action({type:'preview-auto',instanceId:'default'}).action,'disabled');
+    ops.action({type:'preferences',autoSimulation:'HEADLESS'});
+    assert.equal(ops.action({type:'preview-auto',instanceId:'default'}).action,'blocked');
+    for(const [file,value] of files)assert.equal(fs.readFileSync(file,'utf8'),value);
   } finally {ops.close();}
 });

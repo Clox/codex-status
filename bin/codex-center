@@ -8,6 +8,7 @@ const center = require(path.join(__dirname, '..', 'lib', 'codex-center'));
 const { projectWorktrees } = require(path.join(__dirname, '..', 'lib', 'codex-center-git'));
 const { readyTasks, createQuireAdapter } = require(path.join(__dirname, '..', 'lib', 'codex-center-queue'));
 const { buildSnapshot, createCenterServer } = require(path.join(__dirname, '..', 'lib', 'codex-center-service'));
+const { guardReservation } = require(path.join(__dirname, '..', 'lib', 'codex-center-operations'));
 const { openInstance, locations } = require(path.join(__dirname, '..', 'lib', 'codex-instances'));
 
 function parseArgs(values) {
@@ -79,6 +80,17 @@ async function main() {
   const commandName = command === 'help' ? 'help' : command;
   const storePath = process.env.CODEX_CENTER_STORE || defaultStorePath();
   const [first, second] = positional;
+  if (process.env.CODEX_CENTER_DEV === '1') {
+    const allowed = (command === 'task' && ['add', 'list', 'link-thread', 'assign-worktree', 'status'].includes(subcommand)) ||
+      (command === 'project' && subcommand === 'list') || ['queue', 'reserve', 'resume', 'check-in', 'review', 'release', 'help'].includes(command);
+    if (!allowed) throw new Error('DEV_COMMAND_DISABLED');
+    if (command === 'reserve') guardReservation(storePath, first);
+    if (command === 'resume') {
+      const task = readStore(storePath).tasks.find(item => item.id === first);
+      if (!task?.worktreeId) throw new Error('TASK_HAS_NO_REGISTERED_WORKTREE');
+      guardReservation(storePath, task.worktreeId);
+    }
+  }
 
   if (commandName === 'help' || commandName === '--help') return process.stdout.write(`${usage()}\n`);
   if (commandName === 'init') {
@@ -104,7 +116,8 @@ async function main() {
   if (commandName === 'task' && subcommand === 'add') {
     return output(center.createTask({ id: flags.id, projectId: flags.project, title: flags.title,
       description: flags.description || '', quireId: flags['quire-id'] || null,
-      priority: flags.priority || 'normal', dependsOn: flags['depends-on'] || [] }, storePath));
+      priority: flags.priority || 'normal', dependsOn: flags['depends-on'] || [],
+      origin: process.env.CODEX_CENTER_DEV === '1' ? 'cli' : 'manual' }, storePath));
   }
   if (commandName === 'task' && subcommand === 'list') return output(readStore(storePath).tasks);
   if (commandName === 'task' && subcommand === 'link-thread') {
