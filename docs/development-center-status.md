@@ -43,6 +43,9 @@ Desktop-projektet visas separat när källan anger det.
 - I den aktuella inventeringen fanns 19 projekt, cirka 50 worktrees och
   652 trådar i två registrerade instanser. Antalen ändras med användningen.
 - Bakgrundsmätning av en DEV-worktree verifierades. CLI läste DEV:s projektlista.
+- GTK-ikonen bekräftade inbäddning i systemfältet. En upprepad
+  tomgångsfråga korrigerades och därefter använde tray-tjänsten cirka 0,55 s
+  CPU under den korta kontrollperioden. Notiser var avstängda.
 - App Server-proben kördes med tomt hem, skrivskyddad värd och utan nätverk.
   Initiering och thread/list lyckades. En saknad tråd avvisades.
 - Skärmbilder finns under
@@ -90,7 +93,7 @@ uppdateringen finns i `state/backups/store-before-operations.json` under DEV.
 
 `3df41b4` bygger operativa vyer och inventering. `a56c29e` tillför isolerad CLI,
 systemfält och AUTO-förhandsvisning. Slutliga ändringar och rapporten finns i
-nästa checkpoint på samma gren.
+checkpoint `ac4155a` på samma gren. `f362eff` korrigerar systemfältets polling.
 
 ---
 

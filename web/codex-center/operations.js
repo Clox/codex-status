@@ -9,7 +9,7 @@ const labels = { running:'Pågår', completed:'Körning klar', interrupted:'Avbr
   queued:'Köad', 'in-progress':'Pågår', blocked:'Blockerad', review:'För granskning', done:'Färdig',
   cancelled:'Avbruten', clean:'Ren', dirty:'Ändrad', active:'Aktiv', 'needs-review':'Behöver granskning',
   released:'Frigjord', verified:'Verifierad', stale:'Gammal cache', unverified:'Overifierad',
-  OFF:'Av', HEADLESS:'Headless', protected:'Skyddad' };
+  OFF:'Av', HEADLESS:'Headless', protected:'Skyddad', integrated:'Integrerad', 'not-integrated':'Ej integrerad' };
 const status = s => labels[s] || s || 'Okänd';
 const kind = s => ['running','ready','done','completed','clean','verified','active','released'].includes(s) ? 'good' :
   ['failed','blocked'].includes(s) ? 'bad' : ['interrupted','aborted','uncertain','dirty','review','needs-review','stale','limited'].includes(s) ? 'warn' : 'dim';
@@ -121,7 +121,7 @@ function openDetail(type,id,instance) {
       line('Ospårade',item.changes?.untrackedFiles??'Okänd'),line('Konflikter',item.changes?.conflicts??'Okänd'),
       line('Pågående trådar',item.activeThreadCount),line('Senaste trådaktivitet',date(item.lastActivityAt)),
       line('Ej integrerade mot DEV',item.commitsAheadOfDevelopment??'Okänt'),
-      line('DEV-integration',item.integration?.development?.state),line('PROD-integration',item.integration?.production?.state),
+      line('DEV-integration',status(item.integration?.development?.state)),line('PROD-integration',status(item.integration?.production?.state)),
       line('Arbetskopia',bytes(item.disk?.checkoutBytes)),line('Gemensamma Git-objekt',bytes(item.disk?.gitCommonBytes)),
       line('Diskmätning',item.disk?date(item.disk.at):'Ej mätt'));
     if(item.disk==null) d.append(btn('Mät disk i bakgrunden',async()=>{const r=await action({type:'measure',id});notice(r.started?'Diskmätning startad.':'En mätning pågår eller är cachad.');}));
@@ -137,7 +137,7 @@ function openDetail(type,id,instance) {
   if(type==='tasks') {
     add(d,line('Status',status(item.status)),line('Prioritet',item.priority),line('Beskrivning',item.description),
       line('Granskning',item.status==='review'?'Väntar på granskning':item.status==='done'?'Godkänd':'Ej begärd'),
-      line('Ursprung',item.origin||'manual'));
+      line('Ursprung',({manual:'Manuell',cli:'CLI',quire:'Quire',thread:'Tråd',queue:'Arbetskö'})[item.origin||'manual']||'Okänt'));
     add(d,section('Projekt',relation(project(item.projectId)?.name,'projects',item.projectId)),
       section('Worktree',relation(tree(item.worktreeId)?.branch,'worktrees',item.worktreeId)),
       section('Trådar',add(el('div',null,'actions'),...(item.codexThreadIds||[]).map(t=>{const x=thread(t);return x?relation(x.title,'threads',t,x.instanceId):null;}))));
@@ -217,7 +217,7 @@ const columns = {
     ['task','Uppgift',w=>w.taskIds?.length?relation(task(w.taskIds[0])?.title,'tasks',w.taskIds[0]):'—',w=>w.taskIds?.length||0],
     ['threads','Trådar',w=>String(w.threadIds?.length||0),w=>w.threadIds?.length||0],
     ['reservation','Reservation',w=>w.reservation?pill(w.reservation.status):'—',w=>w.reservation?.status||''],
-    ['integration','DEV / PROD',w=>(w.integration?.development?.state||'okänd')+' / '+(w.integration?.production?.state||'okänd'),w=>w.integration?.development?.state||''],
+    ['integration','DEV / PROD',w=>status(w.integration?.development?.state)+' / '+status(w.integration?.production?.state),w=>w.integration?.development?.state||''],
     ['disk','Arbetskopia',w=>bytes(w.disk?.checkoutBytes),w=>w.disk?.checkoutBytes||0]
   ],
   projects:[
