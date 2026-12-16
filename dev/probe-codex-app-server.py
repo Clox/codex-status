@@ -7,6 +7,7 @@ import threading
 import os
 from pathlib import Path
 import select
+import sqlite3
 import shutil
 import subprocess
 import tempfile
@@ -35,11 +36,8 @@ def main():
                 '--setenv', 'XDG_CONFIG_HOME', tmp + '/config', '--setenv', 'XDG_CACHE_HOME', tmp + '/cache',
                 '--setenv', 'XDG_DATA_HOME', tmp + '/data', '--setenv', 'PATH', '/usr/local/bin:/usr/bin:/bin',
                 '--chdir', tmp]
-        try:
-            seed = subprocess.run(base + [codex, 'exec', '--skip-git-repo-check', '--sandbox', 'read-only',
-                                          '--json', 'Synthetic seed'], capture_output=True, timeout=30)
-        finally:
-            server.shutdown()
+        seed = subprocess.run(base + [codex, 'exec', '--skip-git-repo-check', '--sandbox', 'read-only',
+                                      '--json', 'Synthetic seed'], capture_output=True, timeout=30)
         if seed.returncode:
             raise SystemExit('Synthetic thread seed failed')
         started_event = next((json.loads(line) for line in seed.stdout.splitlines()
@@ -47,6 +45,18 @@ def main():
         seeded_id = started_event.get('thread_id')
         if not seeded_id:
             raise SystemExit('Synthetic thread identity missing')
+        def receipt():
+            database = profile / 'state_5.sqlite'
+            if not database.exists():
+                return None
+            try:
+                with sqlite3.connect(database.as_uri() + '?mode=ro', uri=True) as db:
+                    db.execute('pragma query_only=on')
+                    row = db.execute('select * from thread_read_receipts where thread_id=?', (seeded_id,)).fetchone()
+                    return tuple(row) if row else None
+            except sqlite3.Error:
+                return None
+        before_receipt = receipt()
         command = ['/usr/bin/bwrap', '--ro-bind', '/', '/', '--tmpfs', '/tmp', '--bind', tmp, tmp,
                    '--dev', '/dev', '--proc', '/proc', '--unshare-net', '--unshare-pid', '--die-with-parent', '--clearenv',
                    '--setenv', 'HOME', tmp, '--setenv', 'CODEX_HOME', str(profile),
@@ -95,17 +105,32 @@ def main():
             thread_id = started.get('result', {}).get('thread', {}).get('id')
             read = request(5, 'thread/read', {'threadId': thread_id}) if thread_id else {}
             unsub = request(6, 'thread/unsubscribe', {'threadId': thread_id}) if thread_id else {}
-            resumed = request(7, 'thread/resume', {'threadId': seeded_id})
+            seeded_read = request(7, 'thread/read', {'threadId': seeded_id})
+            after_read = receipt()
+            resumed = request(8, 'thread/resume', {'threadId': seeded_id})
+            after_resume = receipt()
+            # Release the App Server's writer before asking a separate CLI to resume.
+            process.terminate()
+            process.wait(timeout=3)
+            next_turn = subprocess.run(base + [codex, 'exec', 'resume', '--skip-git-repo-check', '--last',
+                '--json', 'Synthetic next turn'], capture_output=True, timeout=30)
+            after_turn = receipt()
             print(json.dumps({'initialize': outcome(init), 'list': outcome(listing),
                 'missingRead': outcome(missing), 'start': outcome(started),
-                'read': outcome(read), 'unsubscribe': outcome(unsub), 'resume': outcome(resumed), 'desktopAttached': False}, indent=2))
+                'read': outcome(read), 'unsubscribe': outcome(unsub), 'resume': outcome(resumed), 'seededRead': outcome(seeded_read),
+                'receiptPresentBefore': before_receipt is not None, 'receiptChangedOnRead': before_receipt != after_read,
+                'receiptChangedOnResume': after_read != after_resume,
+                'nextTurn': 'ok' if next_turn.returncode == 0 else 'failed',
+                'receiptChangedOnNextTurn': after_resume != after_turn, 'desktopAttached': False}, indent=2))
         finally:
-            process.terminate()
-            try:
-                process.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+            if process.poll() is None:
+                process.terminate()
+                try:
+                    process.wait(timeout=3)
+                except subprocess.TimeoutExpired:
+                    process.kill()
+                    process.wait()
+            server.shutdown()
 
 
 if __name__ == '__main__':
