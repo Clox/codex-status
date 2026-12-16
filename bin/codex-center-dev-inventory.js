@@ -3,6 +3,7 @@
 
 const { spawnSync } = require('node:child_process');
 const { locations } = require('../lib/codex-instances');
+const { serviceStatus } = require('../lib/codex-center-capabilities');
 const { readStore } = require('../lib/codex-center-store');
 const { projectWorktrees } = require('../lib/codex-center-git');
 const { discoverDevProjects } = require('../lib/codex-center-dev-discovery');
@@ -15,7 +16,7 @@ try {
     const loc = locations();
     discoverDevProjects({ storePath, loc, roots: [path.join(loc.home, 'projects')] });
     const result = projectWorktrees({ filename: storePath, includeDiskUsage: false });
-    process.send?.({ ...result, updatedAt: Date.now() });
+    process.send?.({ ...result, services: serviceStatus(), updatedAt: Date.now() });
   } else if (process.argv[2] === 'disk') {
     const project = readStore(storePath).projects.find(p => p.id === process.argv[4]);
     if (!project) throw new Error('PROJECT_NOT_FOUND');

@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import shlex
 import subprocess
 import tempfile
 import threading
@@ -72,8 +73,14 @@ def main():
             handler.write_text('import json,sys\np=json.load(sys.stdin)\n'
                                'with open(sys.argv[1],"a") as f: '
                                ' f.write(json.dumps({"event":p.get("hook_event_name"),"fields":sorted(p.keys())})+"\\n")\n')
+            cli = Path(__file__).resolve().parents[1] / 'bin' / 'codex-center'
+            node = shutil.which('node')
+            if not node:
+                raise SystemExit('node required')
+            recorder = shlex.join([node, str(cli), 'hook-record', '--instance', 'probe'])
             hooks = {event: [{'hooks': [{'type': 'command', 'command':
-                     f'/usr/bin/python3 {handler} {log}', 'timeout': 5}]}] for event in EVENTS}
+                     f'/usr/bin/python3 {handler} {log}', 'timeout': 5},
+                     {'type': 'command', 'command': recorder, 'timeout': 10}]}] for event in EVENTS}
             (profile / 'hooks.json').write_text(json.dumps({'hooks': hooks}))
             (profile / 'config.toml').write_text(
                 'model = "test-model"\nmodel_provider = "local_test"\n'
@@ -87,6 +94,7 @@ def main():
                        '--setenv', 'XDG_CACHE_HOME', str(home / 'cache'),
                        '--setenv', 'XDG_DATA_HOME', str(home / 'data'),
                        '--setenv', 'PATH', '/usr/local/bin:/usr/bin:/bin',
+                       '--setenv', 'CODEX_CENTER_STORE', str(root / 'state' / 'store.json'),
                        '--chdir', tmp, codex, 'exec', '--dangerously-bypass-hook-trust',
                        '--skip-git-repo-check', '--sandbox', 'read-only', '--json', 'Synthetic test']
             result = subprocess.run(command, capture_output=True, timeout=45, text=True)
@@ -94,9 +102,12 @@ def main():
                 '--dangerously-bypass-hook-trust', '--skip-git-repo-check', '--last', '--json', 'Synthetic resume']
             resumed = subprocess.run(resume_command, capture_output=True, timeout=45, text=True)
             events = [json.loads(line) for line in log.read_text().splitlines()] if log.exists() else []
-            print(json.dumps({'exitCode': result.returncode, 'resumeExitCode': resumed.returncode, 'observed': events,
+            signals = list((root / 'state' / 'hook-signals').glob('*.json'))
+            records = [json.loads(file.read_text()) for file in signals]
+            redacted = all(set(r) <= {'instanceId', 'threadId', 'event', 'at', 'category'} for r in records)
+            print(json.dumps({'recordedSignals': len(records), 'redacted': redacted, 'exitCode': result.returncode, 'resumeExitCode': resumed.returncode, 'observed': events,
                               'configured': EVENTS, 'modelRequests': Model.calls, 'desktopTested': False}, indent=2))
-            if result.returncode or resumed.returncode:
+            if result.returncode or resumed.returncode or not records or not redacted:
                 # The profile is synthetic and contains no credentials.
                 print('diagnostic:', (result.stderr + resumed.stderr)[-1500:])
                 raise SystemExit(1)

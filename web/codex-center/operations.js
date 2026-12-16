@@ -471,8 +471,20 @@ function accountsView() {
       add(el('td'),quotaCell(a.fiveHourRemaining,a.fiveHourResetAt)),add(el('td'),quotaCell(a.weeklyRemaining,a.weeklyResetAt)),
       el('td',credits?credits.availableCount+' st'+(credits.earliestExpirationMs?' · '+date(credits.earliestExpirationMs):''):'Okänt'),
       el('td','#'+(a.rank??'–')+(a.fiveHourScore!=null?' · '+a.fiveHourScore.toFixed(1)+' p':'')),
-      add(el('td'),btn('Simulera',async()=>{const r=await action({type:'preview-account',id:a.accountRef});
-        notice((r.active?'Redan aktivt':'Inte aktivt')+' · '+status(r.quality)+' · '+r.reason);})));
+      add(el('td'),btn('Förhandsvisa',()=>{
+        const d=el('dialog',null,'form-dialog'), form=el('form'), instance=el('select'), operation=el('select');
+        for(const [index,r] of rows.entries()){const o=el('option',r.instanceName);o.value=String(index);instance.append(o);}
+        for(const [value,label] of [['switch','Kontoval'],['repair','Autentiseringsreparation'],['fiveHour','Femtimmarsaktivering'],['weekly','Veckoaktivering']]){
+          const o=el('option',label);o.value=value;operation.append(o);
+        }
+        const output=el('p',null,'hint'), submit=el('button','Simulera','button primary');submit.type='submit';
+        add(form,el('h2','Förhandsvisa kontoåtgärd'),instance,operation,submit,output,btn('Stäng',()=>d.close()));
+        form.onsubmit=async e=>{e.preventDefault();try{
+          const r=await action({type:'preview-account',id:rows[Number(instance.value)].accountRef,operation:operation.value});
+          output.textContent=(r.eligible?'Grundvillkor uppfyllda':'Blockerad')+' · '+r.reason;
+        }catch(e){output.textContent=e.message;}};
+        d.append(form);document.body.append(d);d.addEventListener('close',()=>d.remove());d.showModal();
+      })));
     body.append(row);
   }
   table.append(body);root.append(add(el('div',null,'table-wrap card'),table));
@@ -488,7 +500,7 @@ function accountsView() {
   return root;
 }
 
-const settingsTabs=['Allmänt','Utseende','Desktop-instanser','Konton och AUTO','Projekt och Git-regler','Övervakning','Notiser','Integrationer','Diagnostik'];
+const settingsTabs=['Allmänt','Utseende','Desktop-instanser','Konton och AUTO','Projekt och Git-regler','Övervakning','Notiser','Integrationer','Terminalfunktioner','Diagnostik'];
 function settingsView() {
   const root=el('div'), tabs=el('div',null,'tabs');
   for(const name of settingsTabs) tabs.append(btn(name,()=>{state.settingsTab=name;renderData();},'button'+(state.settingsTab===name?' active':'')));
@@ -504,15 +516,17 @@ function settingsView() {
   if(state.settingsTab==='Utseende') card.append(toggle('Högre kontrast',!!saved.contrast,value=>{saved.contrast=value;persist();document.body.classList.toggle('contrast',value);}));
   if(state.settingsTab==='Desktop-instanser') for(const i of state.overview.instances) add(card,line(i.name,status(i.state)),el('p',i.id,'hint'));
   if(state.settingsTab==='Konton och AUTO') {
-    add(card,line('Verklig AUTO-inställning',status(state.ops.autoMode)),line('Simulerad AUTO',status(prefs.autoSimulation)),
+    add(card,...(state.accounts?.instances||[]).map(i=>line('Verklig AUTO · '+i.name,status(i.autoMode))),
+      line('Simuleringens standard',status(prefs.autoSimulation)),
       el('p','Simuleringen sparas endast i DEV. Den startar ingen schemaläggning eller fortsättning.','hint'),
-      toggle('Simulera AUTO HEADLESS',prefs.autoSimulation==='HEADLESS',v=>action({type:'preferences',autoSimulation:v?'HEADLESS':'OFF'})),
       btn('Visa konton och kvoter',()=>goto('accounts')));
     const select=el('select');select.setAttribute('aria-label','Instans för AUTO-simulering');
     for(const i of state.overview.instances) {const o=el('option',i.name);o.value=i.id;select.append(o);}
     if(saved.autoInstance)select.value=saved.autoInstance;
-    select.onchange=()=>{saved.autoInstance=select.value;persist();};
-    add(card,select,btn('Förhandsvisa AUTO-beslut',async()=>{const r=await action({type:'preview-auto',instanceId:select.value});
+    select.onchange=()=>{saved.autoInstance=select.value;persist();renderData();};
+    const selected=select.value;
+    add(card,select,toggle('Simulera AUTO HEADLESS för vald instans',(prefs.autoSimulations?.[selected]||prefs.autoSimulation)==='HEADLESS',
+      v=>action({type:'preferences',instanceId:selected,autoSimulation:v?'HEADLESS':'OFF'})),btn('Förhandsvisa AUTO-beslut',async()=>{const r=await action({type:'preview-auto',instanceId:select.value});
       const actions={disabled:'Avstängd',blocked:'Blockerad',waiting:'Väntar',idle:'Ingen kandidat',resume:'Fortsättning föreslagen'};
       notice((actions[r.action]||r.action)+' · '+(autoReasons[r.reason]||r.reason||'Inga åtgärder utförda')+' · '+(r.candidateCount||0)+' kandidater');}));
   }
@@ -531,11 +545,17 @@ function settingsView() {
     card.append(el('p','Endast nya, aktuella poster aviseras. Historiska poster kvitteras separat.','hint'));
   }
   if(state.settingsTab==='Integrationer') add(card,line('Quire','Frånkopplad'),line('Codex CLI','Lokalt uppgiftsregister'),line('Automatisk körning','Avstängd'));
+  if(state.settingsTab==='Terminalfunktioner') {
+    const table=el('table'), body=el('tbody');
+    for(const c of state.ops.capabilities||[])body.append(add(el('tr'),el('td',c.feature),el('td',c.command),el('td',c.coverage)));
+    table.append(body);card.append(add(el('div',null,'table-wrap'),table));
+  }
   if(state.settingsTab==='Diagnostik') {
     add(card,line('Tjänst','http://127.0.0.1:8767'),line('Lässtatus','Okänd · Desktop-paritet ej verifierad'),
       line('Direktöppning','Avstängd · profilroutning ej verifierad'),line('Arbetskopior','Ingen radering tillåten'),
       line('Inventeringsfel',state.ops.inventory.errors.length),line('Aktivitetskälla','Rollout-observatör och filtid'),
       el('p','En gammal signal visas som osäker efter 30 minuter. Filens ändringstid bevisar inte att en körning pågår.','hint'));
+    for(const unit of state.ops.services||[])card.append(line(unit.id,unit.state+(unit.subState?' · '+unit.subState:'')));
     for(const i of state.overview.observer||[]) add(card,line(i.instanceId,i.observer?.healthy?'Färsk signal':'Okänd eller gammal signal'));
     if(state.ops.inventory.errors.length)card.append(details('Inventeringsfel',el('pre',JSON.stringify(state.ops.inventory.errors,null,2))));
   }

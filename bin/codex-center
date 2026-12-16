@@ -55,6 +55,7 @@ function usage() {
     '  release RESERVATION_ID --confirm RESERVATION_ID',
     '  coordinate --intent read|write --project ID --thread-id ID --instance ID [--task ID --title TITLE --worktree ID]',
     '  hook-record --instance ID  (JSON on stdin, explicit store required)',
+    '  capabilities | diagnostics',
     '  queue',
     '  integration record --project ID --target REF --revision SHA --state integrated|not-integrated|unknown --source SOURCE',
     '  deployment record --project ID --environment DEV|PROD --revision SHA --state STATE --source SOURCE',
@@ -88,7 +89,7 @@ async function main() {
   if (process.env.CODEX_CENTER_DEV === '1') {
     const allowed = (command === 'task' && ['add', 'list', 'link-thread', 'assign-worktree', 'status'].includes(subcommand)) ||
       (command === 'project' && subcommand === 'list') || (command === 'worktree' && subcommand === 'list') ||
-      ['queue', 'reserve', 'resume', 'check-in', 'review', 'release', 'help', 'coordinate', 'hook-record'].includes(command);
+      ['queue', 'reserve', 'resume', 'check-in', 'review', 'release', 'help', 'coordinate', 'hook-record', 'capabilities', 'diagnostics'].includes(command);
     if (!allowed) throw new Error('DEV_COMMAND_DISABLED');
     if (command === 'reserve') guardReservation(storePath, first);
     if (command === 'resume') {
@@ -99,6 +100,13 @@ async function main() {
   }
 
   if (commandName === 'help' || commandName === '--help') return process.stdout.write(`${usage()}\n`);
+  if (commandName === 'capabilities') return output(require('../lib/codex-center-capabilities').CAPABILITIES);
+  if (commandName === 'diagnostics') {
+    const store = readStore(storePath);
+    return output({ validStore: true, projects: store.projects.length, tasks: store.tasks.length,
+      activeReservations: store.reservations.filter(r => ['active', 'needs-review'].includes(r.status)).length,
+      reviewRequired: store.reservations.filter(r => r.status === 'needs-review').map(r => r.id) });
+  }
   if (commandName === 'hook-record') {
     if (!process.env.CODEX_CENTER_STORE) throw new Error('HOOK_STORE_REQUIRED');
     let input = '';

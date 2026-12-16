@@ -128,3 +128,23 @@ test('hook recorder stores only a bounded category and expires signals', t => {
   assert.equal(readHook(f.store, 'other', 'thread-a', 1100), null);
   assert.throws(() => recordHook(f.store, 'default', { ...payload, session_id: '../escape' }), /INVALID_HOOK_ID/);
 });
+
+test('a crashed lock holder does not release a durable reservation', async t => {
+  const f = fixture(t);
+  const a = coordinate(f, 'task-a', f.a, 'thread-a');
+  const lockModule = require.resolve('../lib/codex-operation-lock');
+  const child = spawn(process.execPath, ['-e',
+    "require(process.argv[1]).acquireOperationLock(process.argv[2]); process.stdout.write('ready'); setInterval(()=>{},1000)",
+    lockModule, f.store + '.lock']);
+  await new Promise((resolve, reject) => {
+    child.stdout.once('data', resolve);
+    child.once('error', reject);
+    child.once('exit', code => { if (code) reject(new Error('lock holder exited')); });
+  });
+  const exited = new Promise(resolve => child.once('exit', resolve));
+  child.kill('SIGKILL');
+  await exited;
+  assert.throws(() => coordinate(f, 'task-b', f.a, 'thread-b'), /WORKTREE_RESERVED/);
+  assert.equal(readStore(f.store).reservations.find(r => r.id === a.reservation.id).status, 'active');
+  assert.equal(coordinate(f, 'task-b', f.b, 'thread-b').reservation.status, 'active');
+});
