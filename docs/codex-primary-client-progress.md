@@ -375,7 +375,11 @@ GUI-proven använder syntetiska protokollhändelser.
 
 `release.xC2tcA` är förberedd från `5fc264d59695a659afd43fc60804fbb9a3be11aa`.
 Kontrollsumman verifierades. Aktiv release är fortsatt `release.OVnMGtvU`.
-Inga tjänster startades om och ingen aktivering utfördes.
+Ingen aktivering utfördes. Vid slutkontrollen var DEV-tjänsterna nere efter
+värdens omstart. Den redan aktiva versionen startades utan versionsbyte.
+Översikt och HTTP svarade därefter, och webb, klient och mobilgateway var
+aktiva. Inga väntande begäranden eller aktiva körningar rapporterades vid
+kontrollen.
 
 När utvecklingstråden är klar och klienten är i vila kan kandidaten aktiveras
 från datorns terminal med
