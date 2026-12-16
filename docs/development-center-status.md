@@ -1,5 +1,64 @@
 # Codex Status – beständig utvecklingsrapport
 
+## Desktop-integration och samordning · 2026-12-16
+
+Gren `codex/status-desktop-integration` utgår från `4a33bc3`.
+Arbetskopia `~/.local/share/codex-status/instances/rosetta/codex-home/worktrees/status-desktop-integration/codex-status`.
+Kodcheckpoints `61d7464`, `ae5f96a` och `1344dbe`. Den här rapportens sista commit innehåller leveransnoteringen.
+
+DEV är uppdaterad genom den befintliga programstartaren. Tidigare release finns kvar under `previous`. Ordinarie installation, profiler, databaser och verkliga arbetskopior har lämnats oförändrade. Inga globala hooks, projektinstruktioner eller schemalagda utvecklingsjobb har aktiverats.
+
+### Etapper
+
+| Etapp | Resultat |
+|---|---|
+| A | Delvis. Två isolerade Desktop-processer startades i nästlad X-skärm utan nätverk. Ingen autentiserad testtråd eller verifierbar Desktop-renderare fanns. Exakt profil- och trådroutning är därför fortfarande spärrad. Befintlig AT-SPI-verifierare och profilkontroll är utgångspunkt för nästa pilot. |
+| B | Delvis. Gamla turn-signaler blir osäkra även om rollout-filen nyligen ändrats. Kvotfel skiljs från övriga avbrott. Lokal kvittering av nya observerade resultat finns. App Server-test på syntetisk tråd visade ändrat läskvitto efter ny körning, oförändrat vid läsning och återupptagning. Desktops lässtatus är okänd. |
+| C | Delvis. Isolerad CLI med syntetisk lokal modell verifierade SessionStart, UserPromptSubmit, PreToolUse, PostToolUse, Stop och SessionEnd samt återupptagning. Övriga händelser är konfigurerade i proben men inte utlösta. Hook-mottagaren lagrar endast begränsade metadata. Separat App Server verifierade listning, start, läsning och resume. Anslutning till en befintlig Desktop-server är overifierad. |
+| D | Lokal observation och beständig registrering av trådarnas projekt- och arbetskopierelationer. CLI-kommandot `coordinate` kräver uttrycklig avsikt och verifierad observerad tråd. Skrivning skapar eller återanvänder uppgift och reservation atomiskt. Ingen uppgift skapas från en titel eller antagen avsikt. |
+| E | Isolerad Git-pilot med två arbetskopior, samtidiga processer, återupptagning, läsning, skyddad huvudkopia, projektavvikelse, granskningsmarkering vid kvotavbrott och kraschad låsägare. Reservationer består över omstart och frigörs aldrig av tid eller avslutad körning. Ingen teknisk skrivspärr för externa processer. Desktop äger sina arbetskopior. |
+| F | Funktionsmatris i [terminalmatrisen](codex-status-function-matrix.md). Grafisk inventering av 34 terminalingångar, tjänstediagnostik, instansvis rankning och AUTO-simulering samt kontoåtgärders grundvillkor. Verkliga profiländringar och automatisk fortsättning är spärrade. Full operativ terminalparitet återstår. |
+| G | Kompakt kontotabell, instansobservationer, sparade återställningar, prioritet och rekommendationer. Översikten visar nya lokalt kvitterbara resultat och samordningskonflikter. Inställningar visar terminalfunktioner och systemd-status. Befintlig systemfältsikon och filtrerade notiser behålls. |
+| H | Separat worktree, Git-checkpoints, regressioner, installation och rollback i tillfälligt hem, samt verifierad DEV-uppdatering. Huvudvyer kontrollerade med verkliga skrivskyddade data. |
+
+### Praktiska resultat
+
+- Installerad Codex CLI 0.177.4 användes i tillfälliga profiler. Ingen riktig modellkvot användes av proberna.
+- App Server kunde läsa och återuppta en syntetisk sparad tråd. En separat CLI-återupptagning medan App Server höll trådens skrivare avvisades med en thread-store-konflikt. Efter att testservern stoppats lyckades återupptagningen. Detta säger inget om andra processers rätt att skriva i Git.
+- `thread_read_receipts` fanns i testprofilen. Ett nytt syntetiskt turn-resultat ändrade raden. `thread/read` och `thread/resume` ändrade den inte i testet. Desktops markering vid visning och verklig oläststatus återstår att verifiera.
+- Desktop-proben använde Xephyr, isolerad D-Bus, tillfälliga profiler och nätverksisolering. Två processer levde under testet. AT-SPI gav inga säkert identifierade Desktop-renderare. Inloggade testtrådar saknades. Testet verifierade därför varken exakt fönsterfokus eller trådnavigering.
+- Hook-proben körde även den nya mottagaren och kontrollerade att endast tillåtna metadata sparades. Godkännande, avbrott, kompaktering och subagenter utlöste inga verifierade hook-händelser i detta test. Desktop-hooks förblir overifierade.
+- Pilotens två samtidiga reservationer av samma worktree gav en vinnare och en konflikt. En kraschad låsägare återställdes utan att reservationen frigjordes. Kvotavbrott simulerades med granskningsmarkering.
+- Full Node-regression gav 488 godkända, 1 överhoppat och 0 fel av 489. Installation och rollback testades i tillfälligt hem med systemctl-stub. DEV startades därefter med bevarat datalager.
+- Vid livekontrollen visades 2 instanser, 652 trådar, 19 projekt, 52 worktrees och 8 kontorader. Inventeringen hade 0 fel. Antalen ändras med användningen. Både DEV-tjänsten och systemfältsikonen var aktiva.
+
+### Beslut och kvarstående begränsningar
+
+- Automatisk observation använder befintliga observatörer och Git-inventering. En agent måste bedöma skrivavsikt och uppgiftsidentitet. DEV skapar inga riktiga worktrees och startar inga utvecklingsjobb.
+- Reservationen är ett gemensamt registerlås för samverkande klienter. Den ger ingen garanti mot samtidiga externa filskrivare. Osäkerhet kräver granskning.
+- Hook-signaler visar senast observerad aktivitet under högst två minuter. Utan hook eller tillförlitligt turn-event är aktuell modellfas och väntan okända. En gammal signal avslutar aldrig ett arbete.
+- Kontorankning och AUTO-förhandsvisning återanvänder befintlig logik. Aktiverings- och reparationsvyerna visar grundvillkor, inte ett godkännande av verklig åtgärd. Ingen verklig inloggning, kontoväxling eller fortsättning körs.
+- Bättre routning kräver två behöriga autentiserade testprofiler med testtrådar och fungerande AT-SPI i deras skrivbordssession. Om interaktiv inloggning krävs behöver användaren själv genomföra den. Ingen sådan inloggning har gjorts.
+- Global hook-installation, ändring av verkliga AGENTS.md, Quire och schemalagd behandling är avstängda.
+
+### Start, återställning och bilder
+
+Starta **Codex Status DEV** från Linux Mints programmeny. Stopp finns under **Codex Status DEV – Stoppa**.
+Alternativt `~/.local/share/codex-status-dev/bin/codex-status-dev open`.
+Återställ föregående DEV-release med samma kommando och argumentet `rollback`, starta sedan med `open`. Datalagret bevaras.
+
+Skärmbilder finns privat i `~/.local/share/codex-status-dev/screenshots/desktop-integration-2026-12-16`. De innehåller lokala projekt- och kontoetiketter.
+
+### Fortsättning
+
+Se [kontrollerad pilot](codex-status-coordination-pilot.md). Verifiera autentiserad Desktop-routning med två profiler, inklusive befintligt fönster, stängd målprofil och avbruten navigering. Börja sedan med ett uttryckligen valt projekt och granska reservationer manuellt. Behåll ordinarie terminalfunktioner tills deras grafiska åtgärder har verifierats separat.
+
+---
+
+## Tidigare arbetsomgång
+
+# Codex Status – beständig utvecklingsrapport
+
 Uppdaterad 2026-12-16. Aktuell arbetsgren `codex/status-operations`.
 Arbetskopian finns under `~/.local/share/codex-status/instances/rosetta/codex-home/worktrees/status-operations/codex-status`.
 Utgångspunkt är `3b6ed7f` från den tidigare DEV-grenen. Fortsätt här vid avbrott.
