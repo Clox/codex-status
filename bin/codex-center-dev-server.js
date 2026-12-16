@@ -5,7 +5,8 @@ const path = require('node:path');
 const readline = require('node:readline');
 const { locations } = require('../lib/codex-instances');
 const { buildSnapshot, createCenterServer } = require('../lib/codex-center-service');
-const { discoverDevProjects } = require('../lib/codex-center-dev-discovery');
+const { readThreads } = require('../lib/codex-center-threads');
+const { createOperations } = require('../lib/codex-center-operations');
 
 async function main() {
   const storePath = process.env.CODEX_CENTER_STORE;
@@ -29,14 +30,18 @@ async function main() {
     input.once('close', () => { clearTimeout(timer); if (!summary) reject(new Error('DEV_PROCESS_READER_CLOSED')); });
   });
   await firstSummary;
-  const discoverProjects = () => discoverDevProjects({ storePath, loc, roots: [path.join(loc.home, 'projects')] });
-  const found = discoverProjects();
-  console.log(`DEV inventory: ${found.projectsAdded} projects, ${found.worktreesAdded} worktrees added`);
-  const snapshotReader = options => buildSnapshot({ ...options, instanceSummary:
-    Date.now() - summaryAt < 75_000 ? summary : summary.map(item => ({ ...item, state: 'unknown' })) });
-  const service = createCenterServer({ port: 8767, sourceReadOnly: true, loc, storePath, discoverProjects, snapshotReader });
+  let threadView = null;
+  const operations = createOperations({ storePath, loc, workerPath: path.join(__dirname, 'codex-center-dev-inventory.js'),
+    getThreads: () => threadView });
+  const snapshotReader = options => {
+    threadView = readThreads({ loc, storePath });
+    return buildSnapshot({ ...options, threadView, instanceSummary:
+      Date.now() - summaryAt < 75_000 ? summary : summary.map(item => ({ ...item, state: 'unknown' })) });
+  };
+  const discoverProjects = () => operations.action({ type: 'refresh' });
+  const service = createCenterServer({ port: 8767, sourceReadOnly: true, loc, storePath, discoverProjects, snapshotReader, operations });
   console.log(`Codex Status DEV: ${await service.listen()}`);
-  const close = async () => { await service.close(); process.exit(0); };
+  const close = async () => { operations.close(); await service.close(); process.exit(0); };
   process.once('SIGINT', close);
   process.once('SIGTERM', close);
 }

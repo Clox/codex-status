@@ -65,5 +65,5 @@ test('DEV rejects external actions and never starts observers', async () => {
 test('stale observer cannot report an active turn as currently running', () => {
   const state = { activeTurns: { turn: { threadId: 'thread', startedAtMs: 100 } } };
   assert.equal(threadActivity('thread', state, { healthy: false, heartbeatAtMs: 100 }).state, 'unknown');
-  assert.equal(threadActivity('thread', state, { healthy: true }).state, 'running');
+  assert.equal(threadActivity('thread', state, { healthy: true }, 100).state, 'running');
 });
