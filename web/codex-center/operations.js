@@ -88,6 +88,10 @@ function openDetail(type,id,instance) {
   if(type==='threads') {
     add(box,line('Status',status(item.activity.state)),line('Aktivitet',item.activity.detail||'Okänd'),
       line('Senaste aktivitet',date(item.lastActivityAt)),line('Lässtatus','Okänd'),line('Desktop-instans',item.instanceName));
+    if(item.hookSignal?.description) box.append(line('Senaste hook-signal',item.hookSignal.description+' · '+date(item.hookSignal.at)));
+    const coordination=state.ops.coordination?.find(c=>c.threadId===id&&c.instanceId===instance);
+    if(coordination) box.append(line('Samordning',({reserved:'Reserverad',linked:'Kopplad', 'project-mismatch':'Projektkonflikt',
+      'checkout-observed':'Arbetskopia observerad',unclassified:'Okänd'})[coordination.state]));
     if(item.project) add(box,section('Utvecklingsprojekt',relation(item.project.name,'projects',item.project.id)));
     if(item.desktopProjectName) box.append(line('Desktop-projekt',item.desktopProjectName));
     if(item.inferredProject?.name && item.inferredProject.id!==item.project?.id) box.append(line('Arbetskatalogens projekt',item.inferredProject.name));
@@ -388,9 +392,25 @@ function overviewView() {
   if(!active.length)list.append(empty('Inga verifierade pågående körningar.'));
   for(const t of active) {
     const row=el('div',null,'thread-row');
-    add(row,add(el('div'),relation(t.title,'threads',t.id,t.instanceId),el('div',[t.project?.name||'Okänt projekt',t.instanceName,t.activity.detail].join(' · '),'hint')),pill('running'));list.append(row);
+    add(row,add(el('div'),relation(t.title,'threads',t.id,t.instanceId),el('div',[t.project?.name||'Okänt projekt',t.instanceName,t.hookSignal?.description||t.activity.detail].join(' · '),'hint')),pill('running'));list.append(row);
   }
   root.append(section('Pågående arbete',list));
+  const conflicts=(o.coordination||[]).filter(c=>c.state==='project-mismatch');
+  if(conflicts.length) {
+    const list=el('div',null,'card');
+    for(const c of conflicts)list.append(relation(thread(c.threadId,c.instanceId)?.title||c.threadId,'threads',c.threadId,c.instanceId));
+    root.append(section('Samordning behöver granskas',list));
+  }
+  const results=(o.results||[]).filter(r=>!r.acknowledged);
+  const recent=el('div',null,'card');
+  if(!results.length)recent.append(empty('Inga nya observerade resultat.'));
+  for(const r of results) {
+    const t=thread(r.threadId,r.instanceId);
+    recent.append(add(el('div',null,'thread-row'),relation(t?.title||r.threadId,'threads',r.threadId,r.instanceId),
+      pill(r.state),el('span',date(r.at),'hint'),btn('Kvittera lokalt',()=>action({type:'acknowledge-result',id:r.id}))));
+  }
+  root.append(section('Nya observerade resultat',recent));
+  root.append(el('p','Lokal kvittering påverkar inte Desktops lässtatus.','hint'));
   const attention=el('div',null,'card');
   if(!current.length)attention.append(empty('Inga aktuella ohanterade poster.'));
   function attentionRow(a) {
@@ -424,27 +444,47 @@ const autoReasons={'auto-off':'AUTO är avstängt','observer-unverified':'Observ
   'account-state-unverified':'Kontoläget kan inte verifieras','source-usage-unverified':'Källkontots kvot är osäker',
   'target-usage-unverified':'Målkontots kvot är osäker'};
 function accountsView() {
-  const view=state.accounts||{}, root=el('div'), rec=view.recommendation;
-  if(rec)root.append(el('div',(rec.action==='stay'?'Behåll konto':rec.action==='switch'?'Föreslaget konto':'Inget byte föreslås')+
-    (rec.accountLabel?' · '+rec.accountLabel:'')+' · '+(reasons[rec.reason]||'Bedömning från befintlig rankning'),'callout info'));
+  const view=state.accounts||{}, root=el('div');
   const grouped=new Map();
-  for(const a of view.accounts||[]) {const k=a.accountGroupRef||a.instanceId+':'+a.label;if(!grouped.has(k))grouped.set(k,[]);grouped.get(k).push(a);}
-  for(const rows of grouped.values()) {
-    const card=el('section',null,'card section');card.append(el('h2',rows[0].label));
-    const table=el('table'), head=el('tr');for(const s of ['Instans','5 timmar','Vecka','Verifiering','Förhandsvisning'])head.append(el('th',s));table.append(add(el('thead'),head));
-    const body=el('tbody');
-    for(const a of rows) {
-      const row=el('tr');add(row,add(el('td'),el('div',a.instanceName),a.active?pill('active'):null),
-        add(el('td'),quotaCell(a.fiveHourRemaining,a.fiveHourResetAt)),add(el('td'),quotaCell(a.weeklyRemaining,a.weeklyResetAt)),
-        add(el('td'),pill(a.usageQuality),el('div',date(a.lastSuccessAt),'hint'),
-          details('Exakt återställning',el('div','5 h '+date(a.fiveHourResetAt?Number(a.fiveHourResetAt)*1000:null)+' · vecka '+date(a.weeklyResetAt?Number(a.weeklyResetAt)*1000:null),'hint'))),
-        add(el('td'),btn('Simulera kontoval',async()=>{const r=await action({type:'preview-account',id:a.accountRef});
-          notice((r.active?'Redan aktivt':'Inte aktivt')+' · '+status(r.quality)+' · '+r.reason); })));
-      body.append(row);
-    }
-    table.append(body);card.append(add(el('div',null,'table-wrap'),table));root.append(card);
+  for(const a of view.accounts||[]) {
+    const key=a.accountGroupRef||a.instanceId+':'+a.label;
+    if(!grouped.has(key))grouped.set(key,[]);
+    grouped.get(key).push(a);
   }
-  root.append(el('div','Kontobyte och fortsättning är avstängda i DEV. Kvoter läses från befintlig cache.','hint'));
+  const table=el('table'), head=el('tr');
+  for(const name of ['Konto','Instanser','5 timmar','Vecka','Sparade återställningar','Prioritet','Åtgärd'])head.append(el('th',name));
+  table.append(add(el('thead'),head));
+  const body=el('tbody');
+  for(const rows of grouped.values()) {
+    const a=rows.find(r=>r.active)||rows[0], row=el('tr');
+    const differing=rows.some(r=>r.fiveHourRemaining!==a.fiveHourRemaining||r.weeklyRemaining!==a.weeklyRemaining||
+      r.fiveHourResetAt!==a.fiveHourResetAt||r.weeklyResetAt!==a.weeklyResetAt);
+    const instances=el('div');
+    for(const r of rows)instances.append(el('div',r.instanceName+(r.active?' · aktivt':''),'hint'));
+    const observations=el('div');
+    for(const r of rows) observations.append(add(el('div'),line(r.instanceName,
+      '5 h '+(r.fiveHourRemaining??'okänd')+'% · vecka '+(r.weeklyRemaining??'okänd')+'% · plats '+(r.rank??'okänd')),
+      line('Kvoter',status(r.usageQuality))));
+    if(rows.length>1)instances.append(details(differing?'Olika kvotobservationer':'Instansdetaljer',observations));
+    const credits=a.resetCredits;
+    add(row,add(el('td'),el('strong',a.label)),add(el('td'),instances),
+      add(el('td'),quotaCell(a.fiveHourRemaining,a.fiveHourResetAt)),add(el('td'),quotaCell(a.weeklyRemaining,a.weeklyResetAt)),
+      el('td',credits?credits.availableCount+' st'+(credits.earliestExpirationMs?' · '+date(credits.earliestExpirationMs):''):'Okänt'),
+      el('td','#'+(a.rank??'–')+(a.fiveHourScore!=null?' · '+a.fiveHourScore.toFixed(1)+' p':'')),
+      add(el('td'),btn('Simulera',async()=>{const r=await action({type:'preview-account',id:a.accountRef});
+        notice((r.active?'Redan aktivt':'Inte aktivt')+' · '+status(r.quality)+' · '+r.reason);})));
+    body.append(row);
+  }
+  table.append(body);root.append(add(el('div',null,'table-wrap card'),table));
+  const recommendations=el('div',null,'card section');
+  recommendations.append(el('h2','Rekommendationer per instans'));
+  for(const r of view.recommendations||[]) {
+    const i=view.instances.find(x=>x.instanceId===r.instanceId);
+    recommendations.append(line(i?.name||r.instanceId,(r.action==='stay'?'Behåll konto':r.action==='switch'?'Föreslaget konto':'Inget byte föreslås')+
+      (r.accountLabel?' · '+r.accountLabel:'')+' · '+(reasons[r.reason]||r.reason)));
+  }
+  for(const i of view.instances||[])recommendations.append(line('AUTO · '+i.name,status(i.autoMode)));
+  root.append(recommendations,el('div','Kontobyte och fortsättning är avstängda i DEV. Kvoter läses från befintlig cache.','hint'));
   return root;
 }
 

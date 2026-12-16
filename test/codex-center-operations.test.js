@@ -17,10 +17,10 @@ function temp(t) {
   t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
   return root;
 }
-test('old activity is uncertain and recent file evidence can corroborate an active turn',()=>{
+test('old activity remains uncertain even when a rollout file changes',()=>{
   const state={activeTurns:{a:{threadId:'t',startedAtMs:100}}};
   assert.equal(threadActivity('t',state,{healthy:true},2000000).state,'uncertain');
-  assert.equal(threadActivity('t',state,{healthy:true,rolloutMtimeMs:1999000},2000000).state,'running');
+  assert.equal(threadActivity('t',state,{healthy:true,rolloutMtimeMs:1999000},2000000).state,'uncertain');
   assert.equal(threadActivity('t',state,{healthy:false,rolloutMtimeMs:1999000},2000000).state,'unknown');
 });
 test('historical attention and acknowledgements are independent of thread state',()=>{

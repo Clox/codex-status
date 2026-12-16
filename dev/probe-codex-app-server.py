@@ -1,64 +1,112 @@
 #!/usr/bin/env python3
-"""Probe the installed CLI in an empty, network-isolated home."""
+"""Exercise App Server thread operations in an empty, network-isolated profile."""
+import http.server
 import json
+import runpy
+import threading
 import os
+from pathlib import Path
 import select
+import shutil
 import subprocess
 import tempfile
 import time
 
-base = os.path.expanduser('~/.local/share/codex-status-dev/state')
-with tempfile.TemporaryDirectory(prefix='probe-', dir=base) as home:
-    os.mkdir(home + '/codex', mode=0o700)
-    command = ['/usr/bin/bwrap', '--ro-bind', '/', '/', '--bind', home, home,
-               '--tmpfs', '/tmp', '--dev', '/dev', '--proc', '/proc', '--unshare-net']
-    for key, value in {'HOME': home, 'CODEX_HOME': home + '/codex',
-                       'XDG_CONFIG_HOME': home + '/config', 'XDG_CACHE_HOME': home + '/cache',
-                       'XDG_DATA_HOME': home + '/data'}.items():
-        command += ['--setenv', key, value]
-    process = subprocess.Popen(command + ['codex', 'app-server'], stdin=subprocess.PIPE,
-                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
-    buffer = b''
-    def send(message):
-        process.stdin.write((json.dumps(message) + '\n').encode())
-        process.stdin.flush()
-    def response(identifier):
-        global buffer
-        deadline = time.monotonic() + 10
-        while time.monotonic() < deadline:
-            while b'\n' in buffer:
-                line, buffer = buffer.split(b'\n', 1)
-                try:
-                    value = json.loads(line)
-                    if value.get('id') == identifier:
-                        return value
-                except ValueError:
-                    pass
-            ready, _, _ = select.select([process.stdout], [], [], max(0, deadline-time.monotonic()))
-            if ready:
-                chunk = os.read(process.stdout.fileno(), 65536)
-                if not chunk:
-                    break
-                buffer += chunk
-        return {'error': {'code': 'timeout-or-closed'}}
-    try:
-        send({'id': 1, 'method': 'initialize', 'params': {'clientInfo': {'name': 'codex_status_probe', 'version': '1'}}})
-        init = response(1)
-        print('initialize:', 'ok' if 'result' in init else init.get('error', {}).get('code'))
-        if 'result' in init:
-            send({'method': 'initialized', 'params': {}})
-            send({'id': 2, 'method': 'thread/list', 'params': {'limit': 1}})
-            listing = response(2)
-            print('thread/list:', 'ok' if 'result' in listing else listing.get('error', {}).get('code'))
-            if 'result' in listing:
-                print('isolated thread count:', len(listing['result'].get('data', [])))
-            send({'id': 3, 'method': 'thread/read', 'params': {'threadId': '00000000-0000-0000-0000-000000000000'}})
-            reading = response(3)
-            print('missing thread rejected:', 'error' in reading)
-    finally:
-        process.terminate()
+
+def main():
+    codex = shutil.which('codex')
+    if not codex or not shutil.which('bwrap'):
+        raise SystemExit('codex and bwrap required')
+    with tempfile.TemporaryDirectory(prefix='codex-app-probe-') as tmp:
+        home = Path(tmp)
+        profile = home / 'codex'
+        profile.mkdir()
+        # Seed a persisted synthetic turn so resume exercises a real rollout.
+        model = runpy.run_path(str(Path(__file__).with_name('probe-codex-hooks.py')))['Model']
+        server = http.server.ThreadingHTTPServer(('127.0.0.1', 0), model)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        (profile / 'config.toml').write_text('model = "test-model"\nmodel_provider = "local_test"\n'
+            '[model_providers.local_test]\nname = "Synthetic"\n'
+            f'base_url = "http://127.0.0.1:{server.server_port}/v1"\n'
+            'wire_api = "responses"\nrequires_openai_auth = false\n')
+        base = ['/usr/bin/bwrap', '--ro-bind', '/', '/', '--tmpfs', '/tmp', '--bind', tmp, tmp,
+                '--dev', '/dev', '--proc', '/proc', '--unshare-pid', '--die-with-parent', '--clearenv',
+                '--setenv', 'HOME', tmp, '--setenv', 'CODEX_HOME', str(profile),
+                '--setenv', 'XDG_CONFIG_HOME', tmp + '/config', '--setenv', 'XDG_CACHE_HOME', tmp + '/cache',
+                '--setenv', 'XDG_DATA_HOME', tmp + '/data', '--setenv', 'PATH', '/usr/local/bin:/usr/bin:/bin',
+                '--chdir', tmp]
         try:
-            process.wait(timeout=3)
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
+            seed = subprocess.run(base + [codex, 'exec', '--skip-git-repo-check', '--sandbox', 'read-only',
+                                          '--json', 'Synthetic seed'], capture_output=True, timeout=30)
+        finally:
+            server.shutdown()
+        if seed.returncode:
+            raise SystemExit('Synthetic thread seed failed')
+        started_event = next((json.loads(line) for line in seed.stdout.splitlines()
+                              if json.loads(line).get('type') == 'thread.started'), {})
+        seeded_id = started_event.get('thread_id')
+        if not seeded_id:
+            raise SystemExit('Synthetic thread identity missing')
+        command = ['/usr/bin/bwrap', '--ro-bind', '/', '/', '--tmpfs', '/tmp', '--bind', tmp, tmp,
+                   '--dev', '/dev', '--proc', '/proc', '--unshare-net', '--unshare-pid', '--die-with-parent', '--clearenv',
+                   '--setenv', 'HOME', tmp, '--setenv', 'CODEX_HOME', str(profile),
+                   '--setenv', 'XDG_CONFIG_HOME', tmp + '/config', '--setenv', 'XDG_CACHE_HOME', tmp + '/cache',
+                   '--setenv', 'XDG_DATA_HOME', tmp + '/data', '--setenv', 'PATH', '/usr/local/bin:/usr/bin:/bin',
+                   '--chdir', tmp, codex, 'app-server']
+        process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        buffer = b''
+
+        def send(message):
+            process.stdin.write((json.dumps(message) + '\n').encode())
+            process.stdin.flush()
+
+        def request(identifier, method, params):
+            nonlocal buffer
+            send({'id': identifier, 'method': method, 'params': params})
+            deadline = time.monotonic() + 10
+            while time.monotonic() < deadline:
+                while b'\n' in buffer:
+                    line, buffer = buffer.split(b'\n', 1)
+                    try:
+                        value = json.loads(line)
+                        if value.get('id') == identifier:
+                            return value
+                    except ValueError:
+                        pass
+                ready, _, _ = select.select([process.stdout], [], [], max(0, deadline - time.monotonic()))
+                if ready:
+                    chunk = os.read(process.stdout.fileno(), 65536)
+                    if not chunk:
+                        break
+                    buffer += chunk
+            return {'error': {'code': 'timeout-or-closed'}}
+
+        def outcome(reply):
+            return 'ok' if 'result' in reply else 'error:' + str(reply.get('error', {}).get('code'))
+
+        try:
+            init = request(1, 'initialize', {'clientInfo': {'name': 'codex_status_probe', 'version': '1'}})
+            if 'result' not in init:
+                raise SystemExit('initialize failed: ' + outcome(init))
+            send({'method': 'initialized', 'params': {}})
+            listing = request(2, 'thread/list', {'limit': 5})
+            missing = request(3, 'thread/read', {'threadId': '00000000-0000-0000-0000-000000000000'})
+            started = request(4, 'thread/start', {'cwd': tmp, 'approvalPolicy': 'never', 'sandbox': 'read-only'})
+            thread_id = started.get('result', {}).get('thread', {}).get('id')
+            read = request(5, 'thread/read', {'threadId': thread_id}) if thread_id else {}
+            unsub = request(6, 'thread/unsubscribe', {'threadId': thread_id}) if thread_id else {}
+            resumed = request(7, 'thread/resume', {'threadId': seeded_id})
+            print(json.dumps({'initialize': outcome(init), 'list': outcome(listing),
+                'missingRead': outcome(missing), 'start': outcome(started),
+                'read': outcome(read), 'unsubscribe': outcome(unsub), 'resume': outcome(resumed), 'desktopAttached': False}, indent=2))
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+
+
+if __name__ == '__main__':
+    main()

@@ -8,6 +8,9 @@ const center = require(path.join(__dirname, '..', 'lib', 'codex-center'));
 const { projectWorktrees } = require(path.join(__dirname, '..', 'lib', 'codex-center-git'));
 const { readyTasks, createQuireAdapter } = require(path.join(__dirname, '..', 'lib', 'codex-center-queue'));
 const { buildSnapshot, createCenterServer } = require(path.join(__dirname, '..', 'lib', 'codex-center-service'));
+const { verifyObservedOwner } = require(path.join(__dirname, '..', 'lib', 'codex-center-coordination'));
+const { readThreads } = require(path.join(__dirname, '..', 'lib', 'codex-center-threads'));
+const { recordHook } = require(path.join(__dirname, '..', 'lib', 'codex-center-hooks'));
 const { guardReservation } = require(path.join(__dirname, '..', 'lib', 'codex-center-operations'));
 const { openInstance, locations } = require(path.join(__dirname, '..', 'lib', 'codex-instances'));
 
@@ -50,6 +53,8 @@ function usage() {
     '  resume TASK_ID [--thread-id THREAD_ID] [--instance INSTANCE_ID]',
     '  check-in RESERVATION_ID | review RESERVATION_ID --reason TEXT',
     '  release RESERVATION_ID --confirm RESERVATION_ID',
+    '  coordinate --intent read|write --project ID --thread-id ID --instance ID [--task ID --title TITLE --worktree ID]',
+    '  hook-record --instance ID  (JSON on stdin, explicit store required)',
     '  queue',
     '  integration record --project ID --target REF --revision SHA --state integrated|not-integrated|unknown --source SOURCE',
     '  deployment record --project ID --environment DEV|PROD --revision SHA --state STATE --source SOURCE',
@@ -82,7 +87,8 @@ async function main() {
   const [first, second] = positional;
   if (process.env.CODEX_CENTER_DEV === '1') {
     const allowed = (command === 'task' && ['add', 'list', 'link-thread', 'assign-worktree', 'status'].includes(subcommand)) ||
-      (command === 'project' && subcommand === 'list') || ['queue', 'reserve', 'resume', 'check-in', 'review', 'release', 'help'].includes(command);
+      (command === 'project' && subcommand === 'list') || (command === 'worktree' && subcommand === 'list') ||
+      ['queue', 'reserve', 'resume', 'check-in', 'review', 'release', 'help', 'coordinate', 'hook-record'].includes(command);
     if (!allowed) throw new Error('DEV_COMMAND_DISABLED');
     if (command === 'reserve') guardReservation(storePath, first);
     if (command === 'resume') {
@@ -93,6 +99,25 @@ async function main() {
   }
 
   if (commandName === 'help' || commandName === '--help') return process.stdout.write(`${usage()}\n`);
+  if (commandName === 'hook-record') {
+    if (!process.env.CODEX_CENTER_STORE) throw new Error('HOOK_STORE_REQUIRED');
+    let input = '';
+    for await (const chunk of process.stdin) {
+      input += chunk;
+      if (input.length > 1024 * 1024) throw new Error('HOOK_INPUT_TOO_LARGE');
+    }
+    recordHook(storePath, flags.instance, JSON.parse(input));
+    return process.stdout.write('{}\n');
+  }
+  if (commandName === 'coordinate') {
+    const owner = { threadId: flags['thread-id']?.[0] || process.env.CODEX_THREAD_ID,
+      instanceId: flags.instance || process.env.CODEX_SELECTED_INSTANCE_ID };
+    const threads = readThreads({ storePath }).threads;
+    verifyObservedOwner({ ...owner, projectId: flags.project }, threads, readStore(storePath));
+    return output(center.coordinateWork({ ...owner, intent: flags.intent, projectId: flags.project,
+      taskId: flags.task, title: flags.title, worktreeId: flags.worktree }, storePath,
+      { guard: id => guardReservation(storePath, id) }));
+  }
   if (commandName === 'init') {
     const store = readStore(storePath);
     writeStore(storePath, store);
@@ -111,7 +136,7 @@ async function main() {
       baseBranch: flags['base-branch'], taskId: flags.task, codexThreadIds: flags['thread-id'] || [] }, storePath));
   }
   if (commandName === 'worktree' && subcommand === 'list') {
-    return output(projectWorktrees({ filename: storePath, includeDiskUsage: true }));
+    return output(projectWorktrees({ filename: storePath, includeDiskUsage: process.env.CODEX_CENTER_DEV !== '1' }));
   }
   if (commandName === 'task' && subcommand === 'add') {
     return output(center.createTask({ id: flags.id, projectId: flags.project, title: flags.title,

@@ -6,6 +6,7 @@ const readline = require('node:readline');
 const { locations } = require('../lib/codex-instances');
 const { buildSnapshot, createCenterServer } = require('../lib/codex-center-service');
 const { readThreads } = require('../lib/codex-center-threads');
+const { readHook, hookDescription } = require('../lib/codex-center-hooks');
 const { createOperations } = require('../lib/codex-center-operations');
 
 async function main() {
@@ -36,6 +37,11 @@ async function main() {
     getThreads: () => threadView, getAccounts: () => accountView });
   const snapshotReader = options => {
     threadView = readThreads({ loc, storePath });
+    for (const thread of threadView.threads) {
+      const signal = readHook(storePath, thread.instanceId, thread.id);
+      if (signal) thread.hookSignal = { event: signal.event, at: signal.at, description: hookDescription(signal) };
+    }
+    operations.observe(threadView);
     const snapshot = buildSnapshot({ ...options, threadView, instanceSummary:
       Date.now() - summaryAt < 75_000 ? summary : summary.map(item => ({ ...item, state: 'unknown' })) });
     accountView = snapshot.accountView;
