@@ -82,6 +82,12 @@ test('gateway protects APIs and handles browser history without exposing adminis
   assert.equal((await request(port, '/api/mobile-pairing', { method: 'POST', headers, body: '{"action":"issue"}' })).status, 404);
   assert.equal((await request(port, '/api/client', { method: 'POST', headers: { ...headers, origin: 'https://evil.ts.net' }, body: '{"action":"send"}' })).status, 403);
   assert.equal((await request(port, '/api/client', { method: 'POST', headers, body: '{"action":"maintenance-lock"}' })).status, 403);
+  assert.equal((await request(port, '/api/operations/action', { method: 'POST', headers,
+    body: '{"type":"pin-project","id":"example","enabled":true}' })).status, 200);
+  assert.equal((await request(port, '/api/operations/action', { method: 'POST', headers,
+    body: '{"type":"preferences","notifications":true}' })).status, 403);
+  assert.equal((await request(port, '/api/operations/action', { method: 'POST', headers,
+    body: '{"type":"pin-project","id":"example","enabled":"true"}' })).status, 403);
   assert.equal((await request(port, '/api/client', { method: 'POST', headers, body: '{"action":"send"}' })).status, 200);
   assert.equal(seen.at(-1).origin, 'http://127.0.0.1:' + up);
   assert.equal(seen.at(-1).cookie, undefined);

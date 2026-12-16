@@ -216,3 +216,11 @@ Codex 0.177.4. Om läget saknas döljs valet. `node dev/probe-client-plan.js`
 provar båda lägena mot installerad App Server med en syntetisk modell.
 Det verifierar protokollet, utan att verifiera planernas innehåll med en
 autentiserad modell.
+
+
+## Projektfästen och granskning
+
+Projektfästen använder kontrollcentrets befintliga inställningar och delas
+mellan klienterna. Mobilgatewayen tillåter enbart ändring av projektfästen
+via kontrollcentrets åtgärdsanrop. Inkorgen länkar uppgifter och
+arbetskopior som väntar på granskning till respektive detaljvy.

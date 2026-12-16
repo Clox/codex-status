@@ -49,7 +49,7 @@ const bridge = http.createServer(async (req,res)=>{
   try { const result=await manager.dispatch(JSON.parse(body)); res.writeHead(200); res.end(JSON.stringify(result)); }
   catch(e) { res.writeHead(400); res.end(JSON.stringify({error:e.message})); }
 });
-let service, chrome, ws, gateway, tls, pairingAdmin, networkUnavailable=false;
+let service, chrome, ws, gateway, tls, pairingAdmin, networkUnavailable=false, projectPinned=false;
 const {MobilePairing,listenPairingAdmin}=require('../lib/codex-mobile-pairing');
 const pairing=new MobilePairing({root:path.join(root,'mobile'),origin:'https://test.ts.net'});
 const sleep = ms => new Promise(r=>setTimeout(r,ms));
@@ -61,7 +61,8 @@ async function main() {
   await new Promise(r=>bridge.listen(path.join(client,'client.sock'),r));
   service=createCenterServer({port:0,sourceReadOnly:true,storePath:store,
     snapshotReader:()=>({generatedAt:new Date().toISOString()}),
-    operations:{view:()=>({generatedAt:new Date().toISOString(),projects:[{id:'test',name:'Test',counts:{threads:0,running:0,worktrees:0,activeTasks:0,attention:0}}],tasks:[],worktrees:[],preferences:{},inventory:{errors:[]}}),tray:()=>({})}});
+    operations:{view:()=>({generatedAt:new Date().toISOString(),projects:[{id:'test',name:'Test',pinned:projectPinned,counts:{threads:0,running:0,worktrees:0,activeTasks:0,attention:0}}],tasks:[{id:'review-test',projectId:'test',title:'Granska prov',status:'review'}],worktrees:[],preferences:{},inventory:{errors:[]}}),
+      action:body=>{assert.equal(body.type,'pin-project'); projectPinned=body.enabled; return {preferences:{pinnedProjects:projectPinned?['test']:[]}};},tray:()=>({})}});
   let url=await service.listen();
   if (process.env.MOBILE_GATEWAY) {
     const {createMobileGateway}=require('../lib/codex-mobile-gateway');
@@ -215,6 +216,13 @@ async function main() {
   await wait("[...document.querySelectorAll('.client-composer button')].some(b=>b.textContent==='Implementera planen'&&!b.hidden)");
   await evaluate("[...document.querySelectorAll('.client-composer button')].find(b=>b.textContent==='Implementera planen').click()");
   assert.equal(await evaluate("document.querySelector('.client-controls select[aria-label=\"Arbetsläge\"]').value"),'default');
+  await wait("[...document.querySelectorAll('.client-thread-list button')].some(b=>b.textContent==='Fäst projekt')");
+  await evaluate("[...document.querySelectorAll('.client-thread-list button')].find(b=>b.textContent==='Fäst projekt').click()");
+  for(let i=0;i<50&&!projectPinned;i++) await sleep(100);
+  assert.equal(projectPinned,true);
+  await wait("[...document.querySelectorAll('.client-inbox button')].some(b=>b.textContent.includes('Granska prov'))");
+  await evaluate("[...document.querySelectorAll('.client-inbox button')].find(b=>b.textContent.includes('Granska prov')).click()");
+  await wait("!!document.querySelector('dialog[open]')?.textContent.includes('Granska prov')");
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify({gui:true,mobile:!!process.env.MOBILE,gateway:!!process.env.MOBILE_GATEWAY,synthetic:true,history:true,pairing:true,questionAnswer:true,declinedApproval:true,steering:true,interruption:true,draftAfterReload:true,sharedDraft:true}));
 }

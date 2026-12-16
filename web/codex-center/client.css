@@ -21,6 +21,7 @@
 .client-side h2,.client-new h2,.client-dialog h2{margin:0}
 .client-thread-list{flex:1}
 .client-thread-list summary{font-weight:600;color:inherit;padding:5px 0}
+.client-thread-list summary .button{margin-left:6px;padding:3px 6px;font-size:11px;vertical-align:middle}
 .client-thread{line-height:1.35;border-radius:6px}
 .client-thread:hover{background:#8882}
 .client-muted{color:#a6afbb;font-size:.9rem;line-height:1.5}

@@ -379,7 +379,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       const search = el('input'); search.placeholder = 'Sök konversationer'; search.value = threadSearch;
       const list = el('div', null, 'client-thread-list');
       const inbox = el('div', null, 'client-inbox');
-      side.append(inbox, search, list, button('Hantera konton', showAccounts));
+      side.append(inbox, search, list, button('Arbetskö', () => { location.hash = 'queue'; }), button('Hantera konton', showAccounts));
       sideParts = { search, list, inbox };
       search.oninput = () => { threadSearch = search.value; renderSide(); };
     }
@@ -393,18 +393,43 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         t.completedAt > (t.readAt || 0) ? 'Nytt resultat' : null;
       if (kind && !t.archived) entries.push({ t, kind });
     }
-    inbox.append(el('small', entries.length + ' uppmärksamhetsbehov'));
+    const reviews = (data()?.tasks || []).filter(t => t.status === 'review');
+    const treeReviews = (data()?.reservations || []).filter(r => r.status === 'needs-review' && !reviews.some(t => t.id === r.taskId));
+    inbox.append(el('small', (entries.length + reviews.length + treeReviews.length) + ' uppmärksamhetsbehov'));
     for (const {t, kind} of entries) inbox.append(button(kind + ' · ' + (t.title || t.threadId.slice(0, 8)), () => call(() => openThread(t))));
+    for (const t of reviews) inbox.append(button('Kräver granskning · ' + t.title, () => {
+      location.hash = 'tasks?item=' + encodeURIComponent(t.id);
+    }));
+    for (const r of treeReviews) inbox.append(button('Granska arbetskopia · ' + (r.worktreeId || r.id), () => {
+      location.hash = 'worktrees?item=' + encodeURIComponent(r.worktreeId);
+    }));
     list.replaceChildren();
     const groups = new Map();
     for (const t of overview?.threads || []) {
       if (t.archived || !(t.title || t.threadId).toLowerCase().includes(search.value.toLowerCase())) continue;
-      const key = pinned.includes(t.threadId) ? 'Fästa' : (data()?.projects.find(p => p.id === t.projectId)?.name || t.projectId);
+      const key = pinned.includes(t.threadId) ? '' : t.projectId;
       if (!groups.has(key)) groups.set(key, []); groups.get(key).push(t);
     }
-    for (const [name, threads] of groups) {
-      const group = el('details'); group.open = groupOpen.get(name) ?? true;
-      group.ontoggle = () => groupOpen.set(name, group.open); group.append(el('summary', name));
+    const projects = data()?.projects || [];
+    const sorted = [...groups].sort(([a], [b]) => Number(!b) - Number(!a) ||
+      Number(Boolean(projects.find(p => p.id === b)?.pinned)) - Number(Boolean(projects.find(p => p.id === a)?.pinned)));
+    for (const [key, threads] of sorted) {
+      const project = projects.find(p => p.id === key);
+      const name = key ? project?.name || key : 'Fästa konversationer';
+      const group = el('details'); group.open = groupOpen.get(key) ?? true;
+      group.ontoggle = () => groupOpen.set(key, group.open);
+      const summary = el('summary', name);
+      if (project) {
+        const pin = button(project.pinned ? 'Lossa projekt' : 'Fäst projekt', e => {
+          e.preventDefault(); e.stopPropagation();
+          void call(async () => {
+            const result = await request('/api/operations/action', { type:'pin-project', id:project.id, enabled:!project.pinned });
+            project.pinned = result.preferences.pinnedProjects.includes(project.id); renderSide();
+          });
+        });
+        summary.append(pin);
+      }
+      group.append(summary);
       for (const t of threads) {
         const running = overview.turns?.[t.threadId];
         const b = button((running ? '● ' : t.completedAt > (t.readAt || 0) ? '• ' : '') +
