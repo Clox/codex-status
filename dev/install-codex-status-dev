@@ -33,12 +33,19 @@ install -m 0755 "$source_dir/dev/codex-status-dev" "$base/bin/codex-status-dev"
 } > "$base/environment.sh"
 chmod 600 "$base/environment.sh"
 ln -sfn "$release" "$base/current"
-for action in open stop; do
-  if [[ $action == open ]]; then name='Codex Status DEV'; else name='Codex Status DEV – Stoppa'; fi
+for action in open stop broker-start; do
+  case "$action" in
+    open) name='Codex Status DEV' ;;
+    stop) name='Codex Status DEV – Stoppa' ;;
+    broker-start) name='Codex Status DEV – Aktivera manuella åtgärder' ;;
+  esac
+  suffix="$action"
+  [[ $action != open ]] || suffix=''
+  [[ -z $suffix ]] || suffix="-$suffix"
   {
     printf '[Desktop Entry]\nType=Application\nName=%s\n' "$name"
     printf 'Exec="%s" %s\n' "$base/bin/codex-status-dev" "$action"
     printf 'Icon=applications-development\nTerminal=false\nCategories=Development;\n'
-  } > "$applications/codex-status-dev$([[ $action == stop ]] && printf '%s' '-stop' || true).desktop"
+  } > "$applications/codex-status-dev$suffix.desktop"
 done
 printf 'DEV installerad. Starta Codex Status DEV från programmenyn.\n'

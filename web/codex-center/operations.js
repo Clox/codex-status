@@ -376,59 +376,75 @@ function renderTable(page) {
 function stat(label,value,page,params={}) {
   const b=btn('',()=>goto(page,params),'stat');add(b,el('strong',value),el('span',label));return b;
 }
+async function copyStatus() {
+  const o=state.ops, lines=['Codex Status DEV', 'Instanser: '+(state.overview?.counts.runningInstances??'?'),
+    'Pågående: '+o.threads.filter(t=>t.activity.state==='running').length,
+    'Okänd aktivitet: '+o.threads.filter(t=>['unknown','uncertain'].includes(t.activity.state)).length,
+    'Lokala granskningsbehov: '+o.tasks.filter(t=>t.status==='review').length,
+    'Samordningskonflikter: '+(o.coordination||[]).filter(c=>c.state==='project-mismatch').length,
+    'Inventering: '+date(o.inventory.updatedAt),'Desktop-lässtatus: okänd'];
+  const text=lines.join('\n');
+  try { await navigator.clipboard.writeText(text); notice('Status kopierad utan konto- eller trådnamn.'); }
+  catch {
+    const d=el('dialog',null,'form-dialog'), area=el('textarea');area.value=text;area.readOnly=true;
+    add(d,el('h2','Kopiera status'),area,btn('Stäng',()=>d.close()));document.body.append(d);
+    d.addEventListener('close',()=>d.remove());d.showModal();area.select();
+  }
+}
 function overviewView() {
   const o=state.ops, active=o.threads.filter(t=>t.activity.state==='running');
   const current=o.attention.filter(a=>!a.historical&&!a.acknowledged);
-  const review=o.tasks.filter(t=>t.status==='review');
-  const cards=el('div',null,'cards');
-  add(cards,stat('Pågående körningar',active.length,'threads',{status:'running'}),
-    stat('Uppmärksamhet',current.length,'overview',{attention:'1'}),
-    stat('För granskning',review.length,'tasks',{status:'review'}),
-    stat('Worktrees',o.worktrees.length,'worktrees'),stat('Projekt',o.projects.filter(p=>!p.hidden).length,'projects'),
-    stat('Desktop-instanser',state.overview?.counts.runningInstances??0,'instances'));
-  const root=el('div');add(root,el('p','Aktuell aktivitet och lokala granskningsbehov.' ,'hint'),cards);
-  root.append(el('p','Svar, godkännanden och lässtatus saknar verifierad datakälla. De räknas därför inte som aktuella behov.','hint'));
-  const list=el('div',null,'card');
-  if(!active.length)list.append(empty('Inga verifierade pågående körningar.'));
-  for(const t of active) {
+  const review=o.tasks.filter(t=>t.status==='review'), conflicts=(o.coordination||[]).filter(c=>c.state==='project-mismatch');
+  const uncertain=o.threads.filter(t=>['unknown','uncertain'].includes(t.activity.state));
+  const root=el('div',null,'work-center');
+  root.append(btn('Kopiera status',copyStatus));
+  const labels={'approval-observed':'Godkännande begärt','input-observed':'Användarfråga observerad',
+    failed:'Fel',interrupted:'Avbruten',aborted:'Avbruten',limited:'Kvotbegränsad',blocked:'Blockerad',review:'För granskning'};
+  function list(title,items,render,emptyText) {
+    const box=el('div',null,'card compact-list');
+    if(!items.length)box.append(el('p',emptyText,'hint'));
+    for(const item of items)box.append(render(item));
+    root.append(section(title+' · '+items.length,box));
+  }
+  function threadRow(t) {
+    const signal=t.hookSignal?.description||t.activity.detail||'Aktuell fas okänd';
     const row=el('div',null,'thread-row');
-    add(row,add(el('div'),relation(t.title,'threads',t.id,t.instanceId),el('div',[t.project?.name||'Okänt projekt',t.instanceName,t.hookSignal?.description||t.activity.detail].join(' · '),'hint')),pill('running'));list.append(row);
+    return add(row,add(el('div'),relation(t.title||t.id,'threads',t.id,t.instanceId),
+      el('div',[t.project?.name||'Okänt projekt',t.instanceName,signal].join(' · '),'hint')),
+      el('span',t.task?'Kopplad':'Samordning saknas','hint'));
   }
-  root.append(section('Pågående arbete',list));
-  const conflicts=(o.coordination||[]).filter(c=>c.state==='project-mismatch');
-  if(conflicts.length) {
-    const list=el('div',null,'card');
-    for(const c of conflicts)list.append(relation(thread(c.threadId,c.instanceId)?.title||c.threadId,'threads',c.threadId,c.instanceId));
-    root.append(section('Samordning behöver granskas',list));
-  }
+  list('Pågående arbete',active,threadRow,'Inga pågående körningar observerade med tillräcklig säkerhet.');
+  list('Behöver uppmärksamhet',current,a=>{
+    const row=el('div',null,'thread-row');
+    return add(row,add(el('div'),relation(a.title,a.kind==='task'?'tasks':'threads',a.id,a.instanceId),
+      el('div',(labels[a.type]||status(a.type))+' · '+date(a.at),'hint')),
+      btn('Kvittera lokalt',()=>action({type:'acknowledge',id:a.fingerprint})));
+  },'Inga aktuella observerade signaler. Väntan utan hook kan vara okänd.');
   const results=(o.results||[]).filter(r=>!r.acknowledged);
-  const recent=el('div',null,'card');
-  if(!results.length)recent.append(empty('Inga nya observerade resultat.'));
-  for(const r of results) {
+  list('Nya observerade resultat',results,r=>{
     const t=thread(r.threadId,r.instanceId);
-    recent.append(add(el('div',null,'thread-row'),relation(t?.title||r.threadId,'threads',r.threadId,r.instanceId),
-      pill(r.state),el('span',date(r.at),'hint'),btn('Kvittera lokalt',()=>action({type:'acknowledge-result',id:r.id}))));
-  }
-  root.append(section('Nya observerade resultat',recent));
-  root.append(el('p','Lokal kvittering påverkar inte Desktops lässtatus.','hint'));
-  const attention=el('div',null,'card');
-  if(!current.length)attention.append(empty('Inga aktuella ohanterade poster.'));
-  function attentionRow(a) {
-    const row=el('div',null,'thread-row');
-    const target=a.kind==='task'?'tasks':'threads';
-    add(row,add(el('div'),relation(a.title,target,a.id,a.instanceId),el('div',status(a.type)+' · '+date(a.at),'hint')),
-      btn(a.acknowledged?'Återställ':'Kvittera',()=>action({type:'acknowledge',id:a.fingerprint,enabled:!a.acknowledged})));
-    return row;
-  }
-  for(const a of current)attention.append(attentionRow(a));
-  const old=o.attention.filter(a=>a.historical||a.acknowledged);
-  if(old.length) {const history=el('div');for(const a of old.slice(0,100))history.append(attentionRow(a));attention.append(details('Historik och kvitterade · '+old.length,history));}
-  const attentionSection=section('Behöver uppmärksamhet',attention);attentionSection.id='attention-section';root.append(attentionSection);
-  const summary=el('div',null,'card');
-  add(summary,el('span',(state.accounts?.accounts||[]).length+' kontorader · '),link('Konton och kvoter',()=>goto('accounts')));
-  root.append(section('Konton',summary));
+    return add(el('div',null,'thread-row'),relation(t?.title||r.threadId,'threads',r.threadId,r.instanceId),
+      pill(r.state),el('span',date(r.at),'hint'),btn('Kvittera lokalt',()=>action({type:'acknowledge-result',id:r.id})));
+  },'Inga nya observerade resultat sedan lokal registrering.');
+  list('För granskning',review,t=>add(el('div',null,'thread-row'),relation(t.title,'tasks',t.id),pill(t.status)),'Inga lokala uppgifter för granskning.');
+  if(conflicts.length)list('Samordningskonflikter',conflicts,c=>relation(thread(c.threadId,c.instanceId)?.title||c.threadId,'threads',c.threadId,c.instanceId),'');
+  const queue=o.tasks.filter(t=>['ready','queued'].includes(t.status)&&(t.dependsOn||[]).every(id=>task(id)?.status==='done')&&
+    !o.reservations.some(r=>r.taskId===t.id&&['active','needs-review'].includes(r.status)))
+    .sort((a,b)=>['urgent','high','normal','low'].indexOf(a.priority)-['urgent','high','normal','low'].indexOf(b.priority));
+  list('Redo att arbeta vidare med',queue,t=>add(el('div',null,'thread-row'),relation(t.title,'tasks',t.id),el('span',t.priority,'hint')),
+    'Inga lokala uppgifter är redo.');
+  const source=el('div',null,'card compact-list');
+  add(source,line('Desktop-instanser',state.overview?.counts.runningInstances??'Okänt'),
+    line('Trådar med okänd eller osäker aktivitet',uncertain.length),
+    line('Desktop-lässtatus','Okänd'),line('Kvittering','Lokal för kontrollcentret'));
+  source.append(btn('Visa trådar',()=>goto('threads')),btn('Konton och kapacitet',()=>goto('accounts')));
+  root.append(section('Övervakning och kapacitet',source));
+  const history=o.attention.filter(a=>a.historical||a.acknowledged);
+  if(history.length)root.append(details('Uppmärksamhetshistorik · '+history.length,
+    add(el('div'),...history.slice(0,100).map(a=>relation(a.title,a.kind==='task'?'tasks':'threads',a.id,a.instanceId)))));
   return root;
 }
+
 function quotaCell(value,reset) {
   const cell=el('div',null,'quota-cell'), bar=el('div',null,'quota'+(value<=10?' critical':value<=25?' low':''));
   if(value!=null) {const fill=el('span');fill.style.width=Math.max(0,Math.min(100,value))+'%';bar.append(fill);}
@@ -444,51 +460,54 @@ const autoReasons={'auto-off':'AUTO är avstängt','observer-unverified':'Observ
   'account-state-unverified':'Kontoläget kan inte verifieras','source-usage-unverified':'Källkontots kvot är osäker',
   'target-usage-unverified':'Målkontots kvot är osäker'};
 function accountsView() {
-  const view=state.accounts||{}, root=el('div');
-  const grouped=new Map();
+  const view=state.accounts||{}, root=el('div'), grouped=new Map();
   for(const a of view.accounts||[]) {
     const key=a.accountGroupRef||a.instanceId+':'+a.label;
     if(!grouped.has(key))grouped.set(key,[]);
     grouped.get(key).push(a);
   }
-  const table=el('table'), head=el('tr');
-  for(const name of ['Konto','Instanser','5 timmar','Vecka','Sparade återställningar','Prioritet','Åtgärd'])head.append(el('th',name));
+  const representative=rows=>rows.find(r=>r.active)||rows[0];
+  const toolbar=el('div',null,'toolbar account-toolbar');
+  const sort=el('select');sort.setAttribute('aria-label','Sortera konton');
+  for(const [key,label] of [['rank','Prioritet'],['name','Kontonamn'],['five','5 timmar'],['week','Vecka']]){
+    const o=el('option',label);o.value=key;sort.append(o);
+  }
+  sort.value=saved.accountSort||'rank';
+  sort.onchange=()=>{saved.accountSort=sort.value;persist();renderData();};
+  add(toolbar,el('span','Sortera efter','hint'),sort,el('span','Kvoter från lokal cache','hint'));root.append(toolbar);
+  const groups=[...grouped.values()].sort((x,y)=>{
+    const a=representative(x),b=representative(y), key=sort.value;
+    if(key==='name')return a.label.localeCompare(b.label,'sv');
+    if(key==='five'||key==='week'){
+      const k=key==='five'?'fiveHourRemaining':'weeklyRemaining';
+      return (b[k]??-1)-(a[k]??-1);
+    }
+    return (a.rank??999)-(b.rank??999)||a.label.localeCompare(b.label,'sv');
+  });
+  const table=el('table',null,'account-table'), head=el('tr');
+  for(const name of ['Konto','Instans','5 timmar','Vecka','Återst.','Prio',''])head.append(el('th',name));
   table.append(add(el('thead'),head));
   const body=el('tbody');
-  for(const rows of grouped.values()) {
-    const a=rows.find(r=>r.active)||rows[0], row=el('tr');
-    const differing=rows.some(r=>r.fiveHourRemaining!==a.fiveHourRemaining||r.weeklyRemaining!==a.weeklyRemaining||
-      r.fiveHourResetAt!==a.fiveHourResetAt||r.weeklyResetAt!==a.weeklyResetAt);
-    const instances=el('div');
-    for(const r of rows)instances.append(el('div',r.instanceName+(r.active?' · aktivt':''),'hint'));
-    const observations=el('div');
-    for(const r of rows) observations.append(add(el('div'),line(r.instanceName,
-      '5 h '+(r.fiveHourRemaining??'okänd')+'% · vecka '+(r.weeklyRemaining??'okänd')+'% · plats '+(r.rank??'okänd')),
-      line('Kvoter',status(r.usageQuality))));
-    if(rows.length>1)instances.append(details(differing?'Olika kvotobservationer':'Instansdetaljer',observations));
+  for(const rows of groups) {
+    const a=representative(rows), row=el('tr'), instances=el('div',null,'instance-badges');
+    for(const r of rows){
+      const badge=el('span',r.instanceName,r.active?'instance-badge active':'instance-badge');
+      badge.title=r.instanceName+(r.active?' · aktivt':' · tillgängligt')+' · '+status(r.usageQuality);
+      instances.append(badge);
+    }
+    const label=add(el('td'),el('strong',a.label),el('div',status(a.usageQuality),'account-quality '+kind(a.usageQuality)));
     const credits=a.resetCredits;
-    add(row,add(el('td'),el('strong',a.label)),add(el('td'),instances),
-      add(el('td'),quotaCell(a.fiveHourRemaining,a.fiveHourResetAt)),add(el('td'),quotaCell(a.weeklyRemaining,a.weeklyResetAt)),
-      el('td',credits?credits.availableCount+' st'+(credits.earliestExpirationMs?' · '+date(credits.earliestExpirationMs):''):'Okänt'),
-      el('td','#'+(a.rank??'–')+(a.fiveHourScore!=null?' · '+a.fiveHourScore.toFixed(1)+' p':'')),
-      add(el('td'),btn('Förhandsvisa',()=>{
-        const d=el('dialog',null,'form-dialog'), form=el('form'), instance=el('select'), operation=el('select');
-        for(const [index,r] of rows.entries()){const o=el('option',r.instanceName);o.value=String(index);instance.append(o);}
-        for(const [value,label] of [['switch','Kontoval'],['repair','Autentiseringsreparation'],['fiveHour','Femtimmarsaktivering'],['weekly','Veckoaktivering']]){
-          const o=el('option',label);o.value=value;operation.append(o);
-        }
-        const output=el('p',null,'hint'), submit=el('button','Simulera','button primary');submit.type='submit';
-        add(form,el('h2','Förhandsvisa kontoåtgärd'),instance,operation,submit,output,btn('Stäng',()=>d.close()));
-        form.onsubmit=async e=>{e.preventDefault();try{
-          const r=await action({type:'preview-account',id:rows[Number(instance.value)].accountRef,operation:operation.value});
-          output.textContent=(r.eligible?'Grundvillkor uppfyllda':'Blockerad')+' · '+r.reason;
-        }catch(e){output.textContent=e.message;}};
-        d.append(form);document.body.append(d);d.addEventListener('close',()=>d.remove());d.showModal();
-      })));
+    const credit=el('td',credits?String(credits.availableCount):'–');
+    credit.title=credits?.earliestExpirationMs?'Tidigaste utgång '+date(credits.earliestExpirationMs):'Utgångstid okänd';
+    const menu=btn('⋯',()=>accountDialog(rows), 'button account-menu');
+    menu.setAttribute('aria-label','Åtgärder för '+a.label);
+    add(row,label,add(el('td'),instances),add(el('td'),quotaCell(a.fiveHourRemaining,a.fiveHourResetAt)),
+      add(el('td'),quotaCell(a.weeklyRemaining,a.weeklyResetAt)),credit,
+      el('td',a.rank==null?'–':'#'+a.rank),add(el('td'),menu));
     body.append(row);
   }
-  table.append(body);root.append(add(el('div',null,'table-wrap card'),table));
-  const recommendations=el('div',null,'card section');
+  table.append(body);root.append(add(el('div',null,'card account-table-wrap'),table));
+  const recommendations=el('div',null,'card section account-recommendations');
   recommendations.append(el('h2','Rekommendationer per instans'));
   for(const r of view.recommendations||[]) {
     const i=view.instances.find(x=>x.instanceId===r.instanceId);
@@ -496,8 +515,34 @@ function accountsView() {
       (r.accountLabel?' · '+r.accountLabel:'')+' · '+(reasons[r.reason]||r.reason)));
   }
   for(const i of view.instances||[])recommendations.append(line('AUTO · '+i.name,status(i.autoMode)));
-  root.append(recommendations,el('div','Kontobyte och fortsättning är avstängda i DEV. Kvoter läses från befintlig cache.','hint'));
+  root.append(recommendations,el('div',state.broker?.available?'Manuella kontobyten kräver separat bekräftelse.':'Kontobyte kräver att manuella åtgärder aktiveras separat.','hint'));
   return root;
+}
+function accountDialog(rows) {
+  const d=el('dialog',null,'form-dialog'), form=el('form'), instance=el('select'), operation=el('select');
+  for(const [index,r] of rows.entries()){const o=el('option',r.instanceName+(r.active?' · aktivt':''));o.value=String(index);instance.append(o);}
+  for(const [value,label] of [['switch','Kontoval'],['repair','Autentiseringsreparation'],['fiveHour','Femtimmarsaktivering'],['weekly','Veckoaktivering']]){
+    const o=el('option',label);o.value=value;operation.append(o);
+  }
+  const output=el('p',null,'hint'), submit=el('button','Simulera','button primary');submit.type='submit';
+  const real=btn('Begär manuellt kontobyte',async()=>{
+    real.disabled=true;
+    try {
+      const r=rows[Number(instance.value)];
+      const result=await post('/api/broker/switch',{instanceId:r.instanceId,accountRef:r.accountRef});
+      output.textContent=result.unchanged?'Kontot är redan aktivt.':'Kontobytet genomfördes.';
+    } catch(e){output.textContent='Åtgärden slutfördes inte · '+e.message;}
+    finally { update(); }
+  });
+  function update(){const r=rows[Number(instance.value)];real.disabled=!state.broker?.available||r.active||r.usageQuality!=='verified'||operation.value!=='switch';}
+  instance.onchange=update;operation.onchange=update;update();
+  add(form,el('h2','Kontoåtgärder'),instance,operation,submit,real,output);
+  const close=btn('Stäng',()=>d.close());form.append(close);
+  form.onsubmit=async e=>{e.preventDefault();try{
+    const r=await action({type:'preview-account',id:rows[Number(instance.value)].accountRef,operation:operation.value});
+    output.textContent=(r.eligible?'Grundvillkor uppfyllda':'Blockerad')+' · '+r.reason;
+  }catch(e){output.textContent=e.message;}};
+  d.append(form);document.body.append(d);d.addEventListener('close',()=>d.remove());d.showModal();
 }
 
 const settingsTabs=['Allmänt','Utseende','Desktop-instanser','Konton och AUTO','Projekt och Git-regler','Övervakning','Notiser','Integrationer','Terminalfunktioner','Diagnostik'];
@@ -551,6 +596,7 @@ function settingsView() {
     table.append(body);card.append(add(el('div',null,'table-wrap'),table));
   }
   if(state.settingsTab==='Diagnostik') {
+    card.append(btn('Kopiera status',copyStatus));
     add(card,line('Tjänst','http://127.0.0.1:8767'),line('Lässtatus','Okänd · Desktop-paritet ej verifierad'),
       line('Direktöppning','Avstängd · profilroutning ej verifierad'),line('Arbetskopior','Ingen radering tillåten'),
       line('Inventeringsfel',state.ops.inventory.errors.length),line('Aktivitetskälla','Rollout-observatör och filtid'),
@@ -601,7 +647,8 @@ async function load(initial=false) {
   if(loading)return;loading=true;
   const y=window.scrollY;
   try {
-    const [ops,overview,accounts]=await Promise.all([request('/api/operations'),request('/api/overview'),request('/api/accounts')]);
+    const [ops,overview,accounts,broker]=await Promise.all([request('/api/operations'),request('/api/overview'),request('/api/accounts'),request('/api/broker/status')]);
+    state.broker=broker;
     state.ops=ops;state.overview=overview;state.accounts=accounts;
     $('updated-at').textContent='Uppdaterad '+date(ops.generatedAt);
     if(initial)route();

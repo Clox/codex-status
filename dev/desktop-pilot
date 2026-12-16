@@ -1,0 +1,41 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Only the two explicitly named pilot profiles are managed here.
+base="$HOME/.local/share/codex-status-dev/desktop-pilot"
+binary=/usr/lib/chatgpt/ChatGPT
+case "${1:-}" in
+  prepare)
+    for profile in a b; do
+      root="$base/$profile"
+      mkdir -p "$root/home" "$root/codex" "$root/electron" "$root/config" "$root/cache" "$root/data"
+      chmod 700 "$base" "$root" "$root"/*
+    done
+    printf 'Testprofiler förberedda. Starta med %s start.\n' "$0"
+    ;;
+  start)
+    [[ -x $binary ]] || { echo 'Desktop executable missing' >&2; exit 1; }
+    for profile in a b; do
+      root="$base/$profile"
+      [[ -d $root/electron ]] || { echo 'Run prepare first' >&2; exit 1; }
+      unit="codex-status-pilot-${profile}.service"
+      if systemctl --user is-active --quiet "$unit"; then continue; fi
+      systemd-run --user --quiet --collect --unit="$unit" --property=Type=exec \
+        --setenv="HOME=$root/home" --setenv="CODEX_HOME=$root/codex" \
+        --setenv="XDG_CONFIG_HOME=$root/config" --setenv="XDG_CACHE_HOME=$root/cache" \
+        --setenv="XDG_DATA_HOME=$root/data" --setenv="CODEX_ELECTRON_USER_DATA_PATH=$root/electron" \
+        --setenv=ELECTRON_ENABLE_ACCESSIBILITY=1 \
+        "$binary" "--user-data-dir=$root/electron" --force-renderer-accessibility
+    done
+    ;;
+  stop)
+    systemctl --user stop codex-status-pilot-a.service codex-status-pilot-b.service 2>/dev/null || true
+    ;;
+  status)
+    for profile in a b; do
+      printf '%s: ' "$profile"
+      systemctl --user is-active "codex-status-pilot-${profile}.service" || true
+    done
+    ;;
+  *) echo "Usage: $0 prepare|start|status|stop" >&2; exit 64 ;;
+esac

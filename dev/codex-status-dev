@@ -61,8 +61,17 @@ case "${1:-open}" in
       xdg-open "$url" >/dev/null 2>&1 &
     fi
     ;;
+  broker-start)
+    source "$base/environment.sh"
+    if systemctl --user is-active --quiet codex-status-dev-broker.service; then exit 0; fi
+    systemd-run --user --quiet --collect --unit=codex-status-dev-broker.service --property=Type=exec \
+      --setenv="HOME=$HOME" --setenv="XDG_CONFIG_HOME=$dev_config_home" \
+      --setenv="XDG_CACHE_HOME=$dev_cache_home" --setenv="XDG_DATA_HOME=$dev_data_home" \
+      --setenv="CODEX_HOME=$dev_codex_home" --setenv="DISPLAY=${DISPLAY:-}" \
+      "$dev_node" "$base/current/bin/codex-center-broker.js"
+    ;;
   stop)
-    systemctl --user stop "$tray_unit" "$window_unit" "$unit" 2>/dev/null || true
+    systemctl --user stop codex-status-dev-broker.service "$tray_unit" "$window_unit" "$unit" 2>/dev/null || true
     ;;
   rollback)
     previous=$(readlink -f "$base/previous" || true)
@@ -70,7 +79,7 @@ case "${1:-open}" in
     [[ $previous == "$base"/releases/release.* && -x $previous/launcher && -n $current ]] || {
       printf 'Ingen tidigare DEV-version finns.\n' >&2; exit 1;
     }
-    systemctl --user stop "$tray_unit" "$window_unit" "$unit" 2>/dev/null || true
+    systemctl --user stop codex-status-dev-broker.service "$tray_unit" "$window_unit" "$unit" 2>/dev/null || true
     install -m 0755 "$previous/launcher" "$base/bin/.launcher-next"
     ln -sfn "$previous" "$base/current"
     ln -sfn "$current" "$base/previous"
@@ -82,9 +91,11 @@ case "${1:-open}" in
     source "$base/environment.sh"
     exec /usr/bin/bwrap --die-with-parent --ro-bind / / --bind "$base/state" "$base/state" \
       --tmpfs /tmp --dev /dev --proc /proc --unsetenv NODE_OPTIONS --unsetenv LD_PRELOAD \
+      --setenv XDG_CONFIG_HOME "$dev_config_home" --setenv XDG_CACHE_HOME "$dev_cache_home" \
+      --setenv XDG_DATA_HOME "$dev_data_home" --setenv CODEX_HOME "$dev_codex_home" \
       --setenv CODEX_CENTER_DEV 1 --setenv CODEX_CENTER_STORE "$base/state/store.json" \
       --setenv GIT_OPTIONAL_LOCKS 0 "$dev_node" "$base/current/bin/codex-center" "$@"
     ;;
   status) systemctl --user status --no-pager "$unit" ;;
-  *) printf 'Usage: %s {open|start|stop|status|cli|focus|rollback}\n' "$0" >&2; exit 64 ;;
+  *) printf 'Usage: %s {open|start|stop|status|cli|focus|rollback|broker-start}\n' "$0" >&2; exit 64 ;;
 esac

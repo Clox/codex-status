@@ -72,3 +72,28 @@ body.ops { font-size: 15px; }
 .ops .detail-line > span:first-child { color: var(--muted); font-size: 13px; }
 .ops .card .detail-line:last-child { border-bottom: 0; }
 .ops .check-row { font-size: 14px; margin: 8px 0; }
+
+.ops .account-toolbar { display: flex; align-items: center; gap: 10px; }
+.ops .account-table-wrap { padding: 0; overflow: visible; }
+.ops table.account-table { width: 100%; min-width: 0; table-layout: fixed; }
+.ops .account-table th, .ops .account-table td { padding: 6px 5px; font-size: 12px; overflow-wrap: anywhere; }
+.ops .account-table th:nth-child(1) { width: 24%; }
+.ops .account-table th:nth-child(2) { width: 13%; }
+.ops .account-table th:nth-child(3), .ops .account-table th:nth-child(4) { width: 19%; }
+.ops .account-table th:nth-child(5), .ops .account-table th:nth-child(6) { width: 9%; }
+.ops .account-table th:nth-child(7) { width: 7%; }
+.ops .account-table .quota-cell { min-width: 0; }
+.ops .account-table .quota-cell .hint { margin: 0; font-size: 11px; }
+.ops .account-table .quota { height: 5px; margin: 3px 0; }
+.ops .instance-badges { display: flex; flex-wrap: wrap; gap: 3px; }
+.ops .instance-badge { border: 1px solid var(--line); border-radius: 4px; padding: 1px 3px; font-size: 10px; }
+.ops .instance-badge.active { border-color: var(--teal); color: var(--teal); }
+.ops .account-quality { font-size: 10px; color: var(--muted); }
+.ops .account-quality.warn { color: var(--amber); }
+.ops .account-menu { padding: 3px 8px; }
+.ops .account-recommendations .detail-line { padding: 4px 0; }
+.ops .work-center .section { margin: 14px 0; }
+.ops .compact-list { padding: 5px 12px; }
+.ops .compact-list .thread-row { padding: 6px 0; gap: 8px; }
+.ops .compact-list .hint { margin: 2px 0; }
+.ops .compact-list .detail-line { padding: 4px 0; }
