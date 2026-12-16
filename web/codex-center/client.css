@@ -14,3 +14,38 @@
 .client-layout input[type=checkbox]{display:inline-block;width:auto;margin:0 6px 0 0}
 .client-toolbar label{display:flex;align-items:center}
 .syntax-string{color:#92c9a1}.syntax-number{color:#e6b57a}.syntax-keyword{color:#a7a5ef}
+.client-layout{grid-template-columns:235px minmax(0,1fr);gap:20px;align-items:start}
+.client-side,.client-main{border-color:#78849345;background:#ffffff03}
+.client-side{min-height:460px;gap:12px}
+.client-side h2,.client-new h2,.client-dialog h2{margin:0}
+.client-thread-list{flex:1}
+.client-thread-list summary{font-weight:600;color:inherit;padding:5px 0}
+.client-thread{line-height:1.35;border-radius:6px}
+.client-thread:hover{background:#8882}
+.client-muted{color:#a6afbb;font-size:.9rem;line-height:1.5}
+.client-main{min-height:460px;padding:24px}
+.client-new{width:100%;max-width:740px;display:grid;gap:18px}
+.client-new label,.client-account-form label,.client-dialog > label,.client-advanced label{display:grid;gap:7px;font-size:.92rem;font-weight:600}
+.client-new textarea{min-height:145px;padding:12px;line-height:1.5}
+.client-new select,.client-new input,.client-dialog input,.client-dialog select{width:100%;box-sizing:border-box;padding:10px}
+.client-advanced{border-top:1px solid #8884;border-bottom:1px solid #8884;padding:12px 0}
+.client-advanced summary{cursor:pointer;color:#a9b5c5}
+.client-advanced[open]{display:grid;gap:14px}
+.client-advanced .client-check{display:flex;align-items:center;font-weight:400}
+.client-check input[type=checkbox]{width:auto;margin:0 6px 0 0}
+.client-advanced label[hidden]{display:none}
+.client-primary{justify-self:start;background:#397b6b!important;color:white!important;padding:10px 20px!important}
+.client-dialog{width:min(560px,calc(100vw - 40px));max-height:85vh;overflow:auto;border:1px solid #657181;border-radius:16px;background:#1a2028;color:#e5eaf0;padding:24px;box-shadow:0 18px 70px #0008}
+.client-dialog::backdrop{background:#0008}
+.client-dialog-head,.client-account-heading{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.client-account-list{display:grid;gap:10px;margin:18px 0}
+.client-account-card{border:1px solid #78849355;border-radius:10px;padding:14px}
+.client-account-card p{margin:7px 0;overflow-wrap:anywhere}
+.client-account-card .button{margin:5px 6px 0 0}
+.client-badge{border-radius:20px;background:#7773;padding:3px 9px;font-size:.78rem}
+.client-badge.online{color:#9fe0c6;background:#4b9b7633}
+.client-quota{font-size:.87rem;color:#bac5d1}
+.client-account-form{display:grid;gap:8px;border-top:1px solid #8884;padding-top:16px;margin:18px 0}
+.client-account-form button{justify-self:start}
+.client-login-code{display:block;letter-spacing:.15em;font-size:1.15rem}
+@media(max-width:850px){.client-layout{grid-template-columns:1fr}.client-side{min-height:0}.client-main{min-height:350px;padding:16px}}

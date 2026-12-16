@@ -76,7 +76,7 @@ export function mountClient(host, { request, data, notice }) {
   let overview = null, selected = null, epoch = null, sequence = 0, items = new Map(), active = false;
   let models = [], images = [], pollBusy = false, selectionVersion = 0, pending = [], threadFloor = 0, opening = false;
   const accountInfo = new Map(), loginInfo = new Map(), groupOpen = new Map();
-  let accountsOpen = false, threadSearch = '';
+  let sideParts = null, accountDialog = null, threadSearch = '';
   let pinned = [];
   try { pinned = JSON.parse(localStorage.getItem('codex-client-pins') || '[]'); } catch {}
   const shell = el('div', null, 'client-layout'), side = el('aside', null, 'client-side');
@@ -92,7 +92,19 @@ export function mountClient(host, { request, data, notice }) {
   const steer = button('Ge instruktion', () => submit(true));
   controls.append(model, effort, imageInput, send, steer, interrupt);
   composer.append(input, controls); main.append(toolbar, history, waits, composer); shell.append(side, main); host.append(shell);
-  function call(fn) { return Promise.resolve().then(fn).catch(e => notice(e.message, true)); }
+  const messages = {
+    ACCOUNT_SELECTION_REQUIRED:'Välj konto under Fler inställningar eller kontrollera att ett konto är inloggat.',
+    CHATGPT_LOGIN_REQUIRED:'Logga in på kontot innan du startar en konversation.',
+    ACCOUNT_USAGE_LIMITED:'Kontot har nått sin användningsgräns.',
+    ACCOUNT_BUSY:'Vänta tills kontots pågående arbete är klart innan du loggar ut.',
+    LOGIN_EXPIRED:'Inloggningen har gått ut. Starta en ny inloggning.',
+    WORKTREE_RESERVED:'Arbetskopian används redan av ett annat arbete.',
+    WORKTREE_PROTECTED:'Den här arbetskopian är skyddad. Skapa en ny.',
+    REQUEST_ALREADY_SENT:'Begäran kan redan ha skickats. Kontrollera konversationslistan.',
+    CLIENT_SERVICE_UNAVAILABLE:'Codex-tjänsten är inte tillgänglig just nu.'
+  };
+  function friendly(error) { return messages[error?.message] || 'Åtgärden kunde inte slutföras. Kontrollera status och försök igen.'; }
+  function call(fn) { return Promise.resolve().then(fn).catch(e => notice(friendly(e), true)); }
   function selectedFields() { return selected ? { accountId: selected.accountId, threadId: selected.threadId } : {}; }
   const statusLabels = { ready:'Redo', running:'Arbetar', tool:'Verktygsarbete', 'waiting-approval':'Väntar på godkännande',
     'waiting-input':'Väntar på svar', completed:'Avslutad', interrupted:'Avbruten', failed:'Fel', unknown:'Okänd kontakt' };
@@ -109,7 +121,7 @@ export function mountClient(host, { request, data, notice }) {
       const r = await rpc('models', { accountId }); models = r.data || [];
       for (const m of models) if (!m.hidden) option(model, m.model, m.displayName || m.model);
       setEfforts();
-    } catch (e) { notice(e.message, true); }
+    } catch (e) { notice(friendly(e), true); }
   }
   function accountChoice() {
     return overview?.preferredAccount || (overview?.accounts.length === 1 ? overview.accounts[0].id : '');
@@ -117,142 +129,209 @@ export function mountClient(host, { request, data, notice }) {
   async function refresh() {
     overview = await rpc('overview'); renderSide(); renderWaits(overview.pending || []);
   }
-  function renderSide() {
-    side.replaceChildren();
-    side.append(el('h2', 'Codex'), button('Ny tråd', () => newThread()));
-    const search = el('input'); search.placeholder = 'Sök trådar'; search.value = threadSearch;
-    const list = el('div'); side.append(search, list);
-    function fill() {
-      list.replaceChildren();
-      const groups = new Map();
-      for (const t of overview?.threads || []) {
-        if (t.archived || !(t.title || t.threadId).toLowerCase().includes(search.value.toLowerCase())) continue;
-        const key = pinned.includes(t.threadId) ? 'Fästa' : (data()?.projects.find(p => p.id === t.projectId)?.name || t.projectId);
-        if (!groups.has(key)) groups.set(key, []); groups.get(key).push(t);
-      }
-      for (const [name, threads] of groups) {
-        const group = el('details'); group.open = groupOpen.get(name) ?? true;
-        group.ontoggle = () => groupOpen.set(name, group.open); group.append(el('summary', name));
-        for (const t of threads) {
-          const running = overview.turns?.[t.threadId];
-          const b = button((running ? '● ' : t.completedAt > (t.readAt || 0) ? '• ' : '') + (t.title || t.threadId.slice(0, 12)), () => call(() => openThread(t)));
-          b.title = statusLabels[overview.status?.[t.threadId]] || 'Redo';
-          if (['waiting-approval','waiting-input','unknown','failed'].includes(overview.status?.[t.threadId]))
-            b.append(el('small', ' · ' + b.title));
-          b.className = 'client-thread' + (selected?.threadId === t.threadId ? ' selected' : '');
-          group.append(b);
-        }
-        list.append(group);
-      }
-    }
-    search.oninput = () => { threadSearch = search.value; fill(); }; fill();
-    const accounts = el('details'); accounts.open = accountsOpen;
-    accounts.ontoggle = () => {
-      accountsOpen = accounts.open;
-      if (!accounts.open) return;
-      const missing = (overview?.accounts || []).filter(a => !accountInfo.has(a.id));
-      if (missing.length) {
-        for (const a of missing) accountInfo.set(a.id, null);
-        void call(async () => {
-          await Promise.all(missing.map(a => checkAccount(a.id).catch(() => accountInfo.set(a.id, null))));
-          renderSide();
-        });
-      }
+  async function checkAccount(accountId) {
+    const r = await rpc('account', { accountId });
+    accountInfo.set(accountId, r); return r;
+  }
+  function showAccounts() {
+    if (accountDialog?.isConnected) { accountDialog.showModal(); return; }
+    const dialog = el('dialog', null, 'client-dialog'); accountDialog = dialog;
+    const head = el('div', null, 'client-dialog-head');
+    head.append(el('h2', 'Codex-konton'), button('Stäng', () => dialog.close()));
+    const intro = el('p', 'Lägg till ett konto och logga in med ChatGPT. Codex kan sedan välja konto för nya arbeten.', 'client-muted');
+    const rows = el('div', null, 'client-account-list');
+    const form = el('form', null, 'client-account-form');
+    const label = el('label', 'Namn på det nya kontot');
+    const name = el('input'); name.placeholder = 'Till exempel Privat'; name.required = true;
+    try { name.value = sessionStorage.getItem('codex-account-draft') || ''; } catch {}
+    name.oninput = () => { try { sessionStorage.setItem('codex-account-draft', name.value); } catch {} };
+    label.append(name);
+    const add = el('button', 'Lägg till konto', 'button'); add.type = 'submit';
+    form.append(label, add);
+    form.onsubmit = e => {
+      e.preventDefault(); const value = name.value.trim(); if (!value) return;
+      add.disabled = true;
+      void call(async () => {
+        try {
+          const a = await rpc('register', { name: value });
+          if (name.value.trim() === value) { name.value = ''; try { sessionStorage.removeItem('codex-account-draft'); } catch {} }
+          await checkAccount(a.id).catch(() => {});
+          await refresh(); renderAccounts(); notice('Kontot är tillagt. Logga in för att använda det.');
+        } finally { add.disabled = false; }
+      });
     };
-    accounts.append(el('summary', 'Konton'));
-    async function checkAccount(accountId) {
-      const r = await rpc('account', { accountId });
-      accountInfo.set(accountId, r); return r;
+    const choiceLabel = el('label', 'Konto för nya arbeten'), choice = select('Konto för nya arbeten');
+    choiceLabel.append(choice);
+    choice.onchange = () => call(async () => {
+      await rpc('preference', { accountId: choice.value || null }); await refresh(); notice('Kontovalet är sparat');
+    });
+    function quotaText(window, fallback) {
+      if (!window || !Number.isFinite(window.usedPercent)) return null;
+      const minutes = window.windowDurationMins;
+      const label = minutes === 300 ? '5 timmar' : minutes === 10080 ? 'Vecka' : fallback;
+      const left = Math.max(0, Math.min(100, 100 - window.usedPercent));
+      const reset = window.resetsAt ? new Intl.DateTimeFormat('sv-SE', { dateStyle:'short', timeStyle:'short' }).format(new Date(window.resetsAt * 1000)) : null;
+      return label + ': ' + left + ' % kvar' + (reset ? ' · återställs ' + reset : '');
     }
-    for (const a of overview?.accounts || []) {
-      const info = accountInfo.get(a.id);
-      const row = el('div', null, 'client-account');
-      row.append(el('strong', a.name + (overview.preferredAccount === a.id ? ' · standard' : '')),
-        el('p', info ? (info.account?.email || info.account?.type || 'Utloggad') : 'Status ej kontrollerad'));
-      row.append(button('Status', () => call(async () => { await checkAccount(a.id); renderSide(); })));
-      if (info?.account) {
-        if (info.limits?.rateLimits) row.append(el('pre', JSON.stringify(info.limits.rateLimits, null, 2)));
-        row.append(button('Logga ut', () => call(async () => {
-          if (!confirm('Logga ut detta testkonto?')) return;
-          await rpc('logout', { accountId: a.id }); loginInfo.delete(a.id);
-          await checkAccount(a.id); await refresh();
-        })), button('Standardkonto', () => call(async () => {
-          await rpc('preference', { accountId: a.id }); await refresh(); notice('Standardkonto valt');
-        })));
-      } else {
-        row.append(button('Logga in', () => call(async () => {
-          const r = await rpc('login', { accountId: a.id });
-          loginInfo.set(a.id, r.userCode); renderSide();
-        })));
+    function renderAccounts() {
+      if (!dialog.isConnected) return;
+      rows.replaceChildren();
+      choice.replaceChildren(); option(choice, '', 'Automatiskt');
+      for (const a of overview?.accounts || []) option(choice, a.id, a.name);
+      choice.value = overview?.preferredAccount || '';
+      for (const a of overview?.accounts || []) {
+        const info = accountInfo.get(a.id);
+        const row = el('article', null, 'client-account-card');
+        const title = el('div', null, 'client-account-heading');
+        title.append(el('strong', a.name), el('span', info?.account ? 'Inloggad' : info?.error ? 'Status kunde inte hämtas' : info ? 'Utloggad' : 'Kontrollerar…',
+          'client-badge' + (info?.account ? ' online' : '')));
+        row.append(title);
+        if (info?.account) {
+          if (info.account.email) row.append(el('p', info.account.email, 'client-muted'));
+          const limits = info.limits?.rateLimits;
+          for (const line of [quotaText(limits?.primary, 'Första perioden'), quotaText(limits?.secondary, 'Andra perioden')])
+            if (line) row.append(el('p', line, 'client-quota'));
+          row.append(button('Logga ut', () => call(async () => {
+            if (!confirm('Logga ut? Konversationerna finns kvar och kan öppnas när du loggar in på samma konto igen.')) return;
+            await rpc('logout', { accountId: a.id }); loginInfo.delete(a.id);
+            await checkAccount(a.id); await refresh(); renderAccounts();
+          })));
+        } else if (loginInfo.has(a.id)) {
+          row.append(el('p', '1. Öppna standardwebbläsaren. 2. Ange koden nedan.'),
+            el('strong', loginInfo.get(a.id), 'client-login-code'),
+            button('Kopiera kod', () => navigator.clipboard.writeText(loginInfo.get(a.id))),
+            button('Öppna standardwebbläsaren', () => call(async () => {
+              await rpc('open-login', { accountId: a.id }); notice('Inloggningen öppnas i standardwebbläsaren');
+            })));
+        } else if (info?.error) {
+          row.append(button('Försök igen', () => call(async () => { await checkAccount(a.id); renderAccounts(); })));
+        } else if (info) {
+          row.append(button('Logga in', () => call(async () => {
+            const r = await rpc('login', { accountId: a.id });
+            loginInfo.set(a.id, r.userCode); renderAccounts();
+          })));
+        }
+        rows.append(row);
       }
-      if (loginInfo.has(a.id)) {
-        const p = el('p', 'Kod: ' + loginInfo.get(a.id) + ' ');
-        p.append(button('Öppna i standardwebbläsaren', () => call(async () => {
-          await rpc('open-login', { accountId: a.id });
-          notice('Inloggningen skickades till standardwebbläsaren');
-        }))); row.append(p);
-      }
-      accounts.append(row);
     }
-    const name = el('input'); name.placeholder = 'Namn på testkonto';
-    accounts.append(name, button('Registrera', () => call(async () => {
-      const a = await rpc('register', { name: name.value });
-      await checkAccount(a.id); await refresh(); notice('Testkonto registrerat');
-    })));
-    accounts.append(button('Automatiskt val', () => call(async () => {
-      await rpc('preference'); await refresh(); notice('Automatiskt kontoval aktiverat');
-    })));
-    side.append(accounts);
+    dialog.renderAccounts = renderAccounts;
+    dialog.append(head, intro, rows, form, choiceLabel);
+    document.body.append(dialog);
+    dialog.onclose = () => { dialog.remove(); accountDialog = null; };
+    dialog.showModal(); renderAccounts();
+    void call(async () => {
+      await Promise.all((overview?.accounts || []).map(a => checkAccount(a.id).catch(() => accountInfo.set(a.id, { error: true }))));
+      renderAccounts();
+    });
+  }
+  function renderSide() {
+    if (!sideParts) {
+      side.append(el('h2', 'Konversationer'), button('＋ Ny konversation', () => newThread()));
+      const search = el('input'); search.placeholder = 'Sök konversationer'; search.value = threadSearch;
+      const list = el('div', null, 'client-thread-list');
+      side.append(search, list, button('Hantera konton', showAccounts));
+      sideParts = { search, list };
+      search.oninput = () => { threadSearch = search.value; renderSide(); };
+    }
+    const { search, list } = sideParts;
+    list.replaceChildren();
+    const groups = new Map();
+    for (const t of overview?.threads || []) {
+      if (t.archived || !(t.title || t.threadId).toLowerCase().includes(search.value.toLowerCase())) continue;
+      const key = pinned.includes(t.threadId) ? 'Fästa' : (data()?.projects.find(p => p.id === t.projectId)?.name || t.projectId);
+      if (!groups.has(key)) groups.set(key, []); groups.get(key).push(t);
+    }
+    for (const [name, threads] of groups) {
+      const group = el('details'); group.open = groupOpen.get(name) ?? true;
+      group.ontoggle = () => groupOpen.set(name, group.open); group.append(el('summary', name));
+      for (const t of threads) {
+        const running = overview.turns?.[t.threadId];
+        const b = button((running ? '● ' : t.completedAt > (t.readAt || 0) ? '• ' : '') +
+          (t.title || t.threadId.slice(0, 12)), () => call(() => openThread(t)));
+        b.title = statusLabels[overview.status?.[t.threadId]] || 'Redo';
+        if (['waiting-approval','waiting-input','unknown','failed'].includes(overview.status?.[t.threadId]))
+          b.append(el('small', ' · ' + b.title));
+        b.className = 'client-thread' + (selected?.threadId === t.threadId ? ' selected' : '');
+        group.append(b);
+      }
+      list.append(group);
+    }
+    if (!groups.size) list.append(el('p', 'Inga konversationer ännu.', 'client-muted'));
+    accountDialog?.renderAccounts?.();
   }
   function newThread() {
-    controls.prepend(model, effort);
     toolbar.replaceChildren(); history.replaceChildren(); waits.replaceChildren();
     ++selectionVersion; opening = false; selected = null; active = false; items.clear(); composer.hidden = true;
-    const project = select('Projekt'), tree = select('Worktree');
-    option(project, '', 'Välj projekt');
+    const form = el('form', null, 'client-new');
+    const heading = el('h2', 'Ny konversation');
+    const intro = el('p', 'Välj projekt och beskriv vad Codex ska göra.', 'client-muted');
+    const project = select('Projekt'); option(project, '', 'Välj projekt');
     for (const p of data()?.projects || []) option(project, p.id, p.name);
-    const account = select('Konto'); option(account, '', 'Automatiskt konto');
+    const projectLabel = el('label', 'Projekt'); projectLabel.append(project);
+    const prompt = el('textarea'); prompt.rows = 7; prompt.placeholder = 'Vad vill du att Codex ska hjälpa till med?';
+    const promptLabel = el('label', 'Meddelande'); promptLabel.append(prompt);
+    try { prompt.value = sessionStorage.getItem('codex-new-draft') || ''; } catch {}
+    prompt.oninput = () => { try { sessionStorage.setItem('codex-new-draft', prompt.value); } catch {} };
+    const advanced = el('details', null, 'client-advanced'); advanced.append(el('summary', 'Fler inställningar'));
+    const account = select('Konto'); option(account, '', 'Automatiskt');
     for (const a of overview?.accounts || []) option(account, a.id, a.name);
-    account.value = overview?.preferredAccount || '';
-    const task = select('Utvecklingsuppgift');
-    const title = el('input'); title.placeholder = 'Titel för ny utvecklingsuppgift';
+    const accountLabel = el('label', 'Konto'); accountLabel.append(account);
+    const modelLabel = el('label', 'Modell'); modelLabel.append(model);
+    const effortLabel = el('label', 'Resonemang'); effortLabel.append(effort);
     const write = el('input'); write.type = 'checkbox';
-    const label = el('label', ' Skrivande arbete '); label.prepend(write);
-    let extra = [];
+    const writeLabel = el('label', null, 'client-check'); writeLabel.append(write, document.createTextNode('Tillåt filändringar i en separat arbetskopia'));
+    const tree = select('Arbetskopia'); option(tree, '', 'Skapa en ny vid start');
+    const treeLabel = el('label', 'Arbetskopia'); treeLabel.append(tree); treeLabel.hidden = true;
+    const task = select('Utvecklingsuppgift'); option(task, '', 'Ingen befintlig uppgift');
+    const taskLabel = el('label', 'Koppla till uppgift'); taskLabel.append(task); taskLabel.hidden = true;
     function trees() {
-      tree.replaceChildren(); option(tree, '', 'Projektets arbetskatalog');
-      task.replaceChildren(); option(task, '', 'Ny utvecklingsuppgift');
+      tree.replaceChildren(); option(tree, '', 'Skapa en ny vid start');
+      task.replaceChildren(); option(task, '', 'Ingen befintlig uppgift');
       for (const t of (data()?.tasks || []).filter(t => t.projectId === project.value)) option(task, t.id, t.title);
-      for (const t of [...(data()?.worktrees || []), ...extra].filter(t => t.projectId === project.value))
+      for (const t of (data()?.worktrees || []).filter(t => t.projectId === project.value && !t.protected))
         option(tree, t.id, t.branch || t.path);
     }
     project.onchange = trees; trees();
+    write.onchange = () => { treeLabel.hidden = taskLabel.hidden = !write.checked; };
     account.onchange = () => call(() => loadModels(account.value || accountChoice()));
-    const createTree = button('Skapa worktree', () => call(async () => {
-      if (!project.value) throw Error('Välj projekt först');
-      if (!confirm('Skapa en ny Git-worktree för projektet?')) return;
-      const t = await rpc('worktree', { projectId: project.value });
-      extra.push(t); trees(); tree.value = t.id; write.checked = true;
-    }));
-    const choices = el('div', null, 'client-controls');
-    choices.append(model, effort);
-    toolbar.append(el('h2', 'Ny tråd'), project, tree, account, choices, label, task, title, createTree,
-      button('Starta tråd', () => call(async () => {
-        if (!project.value) throw Error('Välj projekt först');
-        if (write.checked && !tree.value) throw Error('Välj en registrerad worktree eller skapa en ny');
-        let treeId = tree.value || null;
-        const chosen = (data()?.worktrees || []).find(t => t.id === treeId) || extra.find(t => t.id === treeId);
-        if (chosen && !chosen.registered) {
-          const registered = await rpc('register-tree', { projectId: project.value, path: chosen.path });
-          treeId = registered.id;
-        }
-        const r = await rpc('start', { projectId: project.value, worktreeId: treeId,
-          writable: write.checked, taskId: task.value || null, title: title.value || 'Codex-arbete',
-          accountId: account.value || null, model: model.value || null,
-          requestId: crypto.randomUUID() });
-        await refresh(); await openThread({ threadId: r.thread.id, accountId: r.accountId });
-      })));
-    void call(() => loadModels(accountChoice()));
+    advanced.append(accountLabel, modelLabel, effortLabel, writeLabel, treeLabel, taskLabel);
+    const submit = el('button', 'Starta och skicka', 'button client-primary'); submit.type = 'submit';
+    const startId = crypto.randomUUID(); let submitted = false, preparedTreeId = null;
+    form.onsubmit = e => {
+      e.preventDefault(); if (submitted) return;
+      const value = prompt.value.trim();
+      if (!project.value || !value) { notice('Välj projekt och skriv ett meddelande.', true); return; }
+      submitted = true; submit.disabled = true;
+      void call(async () => {
+        let started;
+        try {
+          let treeId = write.checked ? tree.value || null : null;
+          if (write.checked && !treeId) {
+            preparedTreeId ||= (await rpc('worktree', { projectId: project.value })).id;
+            treeId = preparedTreeId;
+          }
+          else if (treeId) {
+            const chosen = (data()?.worktrees || []).find(t => t.id === treeId);
+            if (chosen && !chosen.registered) treeId = (await rpc('register-tree', { projectId: project.value, path: chosen.path })).id;
+          }
+          const modelChoice = model.value || null, effortChoice = effort.value || null;
+          started = await rpc('start', { projectId: project.value, worktreeId: treeId, writable: write.checked,
+            taskId: write.checked ? task.value || null : null, title: 'Codex-arbete',
+            accountId: account.value || null, model: modelChoice, requestId: startId });
+          const fields = { accountId: started.accountId, threadId: started.thread.id };
+          await refresh(); await openThread(fields);
+          input.value = value;
+          await rpc('send', { ...fields, text: value, model: modelChoice, effort: effortChoice, requestId: crypto.randomUUID() });
+          input.value = ''; try { sessionStorage.removeItem('codex-new-draft'); } catch {}
+        } catch (error) {
+          if (started) notice(friendly(error) + ' Kontrollera tråden före nytt försök.', true);
+          else notice(friendly(error), true);
+          throw error;
+        } finally { submitted = false; submit.disabled = false; }
+      });
+    };
+    form.append(heading, intro, projectLabel, promptLabel, advanced, submit);
+    toolbar.append(form); renderSide(); void call(() => loadModels(accountChoice()));
   }
   function putItem(item) {
     if (!item?.id) return;
