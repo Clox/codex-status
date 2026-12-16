@@ -35,6 +35,16 @@ function inline(parent, text) {
   }
   parent.append(document.createTextNode(text.slice(last)));
 }
+function highlight(node, text) {
+  const tokens = /("(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b(?:const|let|var|function|return|if|else|for|while|class|new|import|from|export|async|await|def|from|in|try|catch|throw|true|false|null|None|True|False)\b|\b\d+(?:\.\d+)?\b)/g;
+  let last = 0;
+  for (const m of text.matchAll(tokens)) {
+    node.append(document.createTextNode(text.slice(last, m.index)));
+    const token = m[0], span = el('span', token, /^['"]/.test(token) ? 'syntax-string' : /^\d/.test(token) ? 'syntax-number' : 'syntax-keyword');
+    node.append(span); last = m.index + token.length;
+  }
+  node.append(document.createTextNode(text.slice(last)));
+}
 function markdown(text) {
   const root = el('div', null, 'client-markdown');
   const lines = String(text || '').split('\n');
@@ -43,7 +53,7 @@ function markdown(text) {
     if (line.startsWith('```')) {
       const code = [];
       while (++i < lines.length && !lines[i].startsWith('```')) code.push(lines[i]);
-      const pre = el('pre'), c = el('code', code.join('\n')); pre.append(c);
+      const pre = el('pre'), c = el('code'); highlight(c, code.join('\n')); pre.append(c);
       const box = el('div', null, 'client-code');
       box.append(button('Kopiera', () => navigator.clipboard.writeText(c.textContent)), pre); root.append(box);
     } else if (line.includes('|') && i + 1 < lines.length && /^\s*\|?\s*:?-{3,}/.test(lines[i+1])) {
@@ -160,6 +170,7 @@ export function mountClient(host, { request, data, notice }) {
     side.append(accounts);
   }
   function newThread() {
+    controls.prepend(model, effort);
     toolbar.replaceChildren(); history.replaceChildren(); waits.replaceChildren();
     ++selectionVersion; opening = false; selected = null; active = false; items.clear(); composer.hidden = true;
     const project = select('Projekt'), tree = select('Worktree');
@@ -184,7 +195,9 @@ export function mountClient(host, { request, data, notice }) {
       const t = await rpc('worktree', { projectId: project.value });
       extra.push(t); trees(); tree.value = t.id; write.checked = true;
     }));
-    toolbar.append(el('h2', 'Ny tråd'), project, tree, account, label, createTree,
+    const choices = el('div', null, 'client-controls');
+    choices.append(model, effort);
+    toolbar.append(el('h2', 'Ny tråd'), project, tree, account, choices, label, createTree,
       button('Starta tråd', () => call(async () => {
         if (!project.value) throw Error('Välj projekt först');
         const r = await rpc('start', { projectId: project.value, worktreeId: tree.value || null,
@@ -200,6 +213,7 @@ export function mountClient(host, { request, data, notice }) {
     items.set(item.id, { ...old, ...item });
   }
   async function openThread(t) {
+    controls.prepend(model, effort);
     const version = ++selectionVersion;
     selected = t; items = new Map(); composer.hidden = false; opening = true;
     const r = await rpc('read', { accountId: t.accountId, threadId: t.threadId });
@@ -307,6 +321,7 @@ export function mountClient(host, { request, data, notice }) {
       let changed = false, refreshNeeded = false;
       for (const e of r.events) {
         const p = e.params || {};
+        if (e.method === 'account/login/completed') void loadModels(accountChoice());
         if (e.method === 'client/request' || e.method === 'serverRequest/resolved' ||
             e.method === 'turn/started' || e.method === 'turn/completed' || e.method.startsWith('account/')) refreshNeeded = true;
         if (opening || e.sequence <= threadFloor || !selected || p.threadId !== selected.threadId || e.accountId !== selected.accountId) continue;

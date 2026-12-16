@@ -11,3 +11,6 @@
 .client-markdown pre{white-space:pre;overflow:auto}.client-markdown p{white-space:pre-wrap;overflow-wrap:anywhere}.client-markdown table{border-collapse:collapse}.client-markdown td,.client-markdown th{border:1px solid #8886;padding:5px}
 .client-request{border:1px solid #cb9448;padding:10px;border-radius:8px}.client-request pre{white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:850px){.client-layout{grid-template-columns:1fr}}
+.client-layout input[type=checkbox]{display:inline-block;width:auto;margin:0 6px 0 0}
+.client-toolbar label{display:flex;align-items:center}
+.syntax-string{color:#92c9a1}.syntax-number{color:#e6b57a}.syntax-keyword{color:#a7a5ef}

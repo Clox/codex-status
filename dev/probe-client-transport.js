@@ -34,6 +34,8 @@ async function main() {
     assert.equal(turn.status, 'completed');
     const read = await server.request('thread/read', { threadId, includeTurns: true });
     assert.ok(read.thread.turns.length);
+    const page = await server.request('thread/turns/list', { threadId, itemsView: 'full', sortDirection: 'asc', limit: 100 });
+    assert.ok(page.data.length && page.data[0].items.length);
     const fork = await server.request('thread/fork', { threadId, sandbox: 'read-only', approvalPolicy: 'on-request' });
     assert.notEqual(fork.thread.id, threadId);
     server.close();
