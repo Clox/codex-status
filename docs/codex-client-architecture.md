@@ -76,9 +76,11 @@ för kända platser och innebär ingen fullständig isolering från alla
 filer som användaren kan läsa. Codex egna sandlådor styr verktygsarbetet.
 Hemkataloger och autentiseringsfiler kopieras aldrig mellan konton.
 
-Automatiskt val använder ett uttryckligen valt standardkonto eller det
-enda verifierat inloggade kontot. Flera konton utan standard kräver ett
-manuellt val. Start blockeras om kontot uttryckligen rapporterar att
+Automatiskt val använder ett uttryckligen valt standardkonto eller
+rangordnar behöriga konton med verifierad kvot och tillgänglig modell.
+Pågående arbeten vägs in. Vid otillräckliga uppgifter krävs ett manuellt
+val. En redan tilldelad uppgift startas inte om på ett annat konto.
+Start blockeras om kontot uttryckligen rapporterar att
 ordinarie användning är begränsad. Ingen automatisk rotation vid kvotfel
 eller kringgång av kontovillkor finns. Val av modell och tillåtelse
 kontrolleras slutligt av Codex.

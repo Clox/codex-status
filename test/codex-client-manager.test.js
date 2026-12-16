@@ -130,3 +130,24 @@ test('login opens only the verified official URL through the default browser', a
     await assert.rejects(m.dispatch({ action: 'login', accountId: a.id }), /LOGIN_URL_INVALID/);
   } finally { process.env.PATH = originalPath; delete process.env.TEST_BROWSER_OUTPUT; }
 });
+
+test('automatic selection uses verified availability and never rotates an assigned task', async t => {
+  const { manager: m, servers } = fixture(t);
+  const a = await m.dispatch({ action: 'register', name: 'A' });
+  const b = await m.dispatch({ action: 'register', name: 'B' });
+  await Promise.all([m.server(a.id), m.server(b.id)]);
+  for (const [i, server] of servers.entries()) {
+    const original = server.request.bind(server);
+    server.request = async (method, params) => {
+      if (method === 'account/rateLimits/read') return { ordinaryUsageAllowed: true, rateLimits: {
+        primary: { usedPercent: i ? 20 : 100, windowDurationMins: 300 },
+        secondary: { usedPercent: 10, windowDurationMins: 10080 } } };
+      if (method === 'model/list') return { data: [{ model: 'test', hidden: false }] };
+      return original(method, params);
+    };
+  }
+  const r = await m.dispatch({ action: 'start', projectId: 'test', requestId: 'auto1', model: 'test' });
+  assert.equal(r.accountId, b.id);
+  await assert.rejects(m.dispatch({ action: 'start', projectId: 'test', requestId: 'auto2', model: 'missing' }),
+    /ACCOUNT_SELECTION_REQUIRED/);
+});
