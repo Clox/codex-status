@@ -42,3 +42,19 @@ test('review excludes sensitive paths from patches and status and returns commit
   assert.doesNotMatch(review.status,/AUTH.JSON|id_ed25519/);
   assert.equal(review.commits[0].title,'seed');
 });
+test('artifact preview allows only tracked bounded files with matching signatures',t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'client-artifacts-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  execFileSync('git',['init','-q',root]);
+  fs.writeFileSync(path.join(root,'report.pdf'),'%PDF-1.7\nexample');
+  fs.writeFileSync(path.join(root,'fake.png'),'not an image');
+  fs.writeFileSync(path.join(root,'secret.key'),'%PDF-1.7');
+  fs.writeFileSync(path.join(root,'active.svg'),'<svg/>');
+  fs.writeFileSync(path.join(root,'large.pdf'),Buffer.alloc(2*1024*1024+1));
+  execFileSync('git',['-C',root,'add','.']);
+  const {readProjectArtifact}=require('../lib/codex-client-files');
+  const pdf=readProjectArtifact(root,'report.pdf');
+  assert.equal(pdf.mime,'application/pdf');assert.match(pdf.dataUrl,/^data:application\/pdf;base64,/);
+  for(const name of ['fake.png','secret.key','active.svg','large.pdf','../report.pdf'])
+    assert.throws(()=>readProjectArtifact(root,name),undefined,name);
+});

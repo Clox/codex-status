@@ -88,3 +88,27 @@ test('a failed switch attempts to restore services without retrying activation',
   assert.equal(calls.filter(c=>c[0] === '/bin/bash').length,1);
   assert.ok(calls.some(c=>c[0] === path.join(base,'bin','codex-status-dev') && c[1] === 'start'));
 });
+
+test('interrupted switch recovery rolls back only to the recorded original',async t=>{
+  const {recover}=require('../bin/codex-release-worker');
+  const base=fixture(t), calls=[];
+  activation.writeRequest(base,{id:'request',state:'recovering',originalRelease:'release.previous',originalMobile:true});
+  await recover(base,'request',{runCommand(file,args){
+    calls.push([file,...args]);
+    if(file==='/bin/bash') {
+      fs.unlinkSync(path.join(base,'current'));
+      fs.symlinkSync(path.join(base,'releases','release.previous'),path.join(base,'current'));
+    }
+    return {status:0};
+  }});
+  assert.equal(activation.readRequest(base).error,'RELEASE_INTERRUPTION_ROLLED_BACK');
+  assert.ok(calls.some(c=>c[0]==='systemctl'&&c.includes('start')));
+});
+test('recovery refuses an unexpected previous release without starting services',async t=>{
+  const {recover}=require('../bin/codex-release-worker');
+  const base=fixture(t), calls=[];
+  activation.writeRequest(base,{id:'request',state:'recovering',originalRelease:'release.missing',originalMobile:false});
+  await recover(base,'request',{runCommand(file,args){calls.push([file,...args]);return {status:0};}});
+  assert.equal(activation.readRequest(base).error,'RELEASE_RECOVERY_REVIEW');
+  assert.equal(calls.length,0);
+});

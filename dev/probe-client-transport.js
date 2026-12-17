@@ -7,7 +7,7 @@ const env = require('./synthetic-probe-guard').syntheticEnvironment();
 const cwd = process.cwd();
 const isolation = process.env.PROBE_ISOLATED ? { home: env.HOME, accountsDir: require('node:path').dirname(env.HOME) } : null;
 async function connect() {
-  const server = new AppServer(binary, env, cwd, isolation);
+  const server = new AppServer(binary, env, cwd, isolation, {experimentalApi:true});
   server.on('request', m => {
     if (['item/commandExecution/requestApproval', 'item/fileChange/requestApproval'].includes(m.method))
       server.respond(m.id, { decision: 'decline' });
@@ -61,6 +61,14 @@ async function main() {
     const olderPage = await server.request('thread/turns/list', {threadId, itemsView:'full', sortDirection:'desc', limit:1, cursor:firstPage.nextCursor});
     assert.notEqual(firstPage.data[0].id, olderPage.data[0].id);
     assert.equal(olderPage.data[0].id, turn.id);
+    const matches = await server.request('thread/searchOccurrences', {threadId,searchTerm:'synthetic probe',limit:1});
+    assert.equal(matches.data.length,1);
+    assert.ok(matches.nextCursor);
+    const more = await server.request('thread/searchOccurrences', {threadId,searchTerm:'synthetic probe',limit:1,cursor:matches.nextCursor});
+    assert.equal(more.data.length,1);
+    const anchor = await server.request('thread/turns/list', {threadId,itemsView:'full',sortDirection:'desc',
+      limit:1,cursor:matches.data[0].turnCursor});
+    assert.equal(anchor.data[0].id,matches.data[0].turnId);
     const fork = await server.request('thread/fork', { threadId, sandbox: 'read-only', approvalPolicy: 'on-request' });
     assert.notEqual(fork.thread.id, threadId);
     server.close();
@@ -70,7 +78,7 @@ async function main() {
     const list = await server.request('thread/list', { limit: 20 });
     assert.ok(list.data.some(t => t.id === threadId));
     console.log(JSON.stringify({ initialize: true, accountRead: true, models: true, start: true,
-      completed: true, read: true, fork: true, restartResume: true, list: true,
+      completed: true, read: true, fork: true, restartResume: true, list: true, searchAndAnchor:true,
       toolEvents: events.some(m => m === 'item/started'), streamingEvents: events.filter(m => m.includes('delta')).length }));
   } finally { server.close(); }
 }
