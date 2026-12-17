@@ -45,6 +45,10 @@ redovisas separat i Git-loggen. Ursprungligt stöd för bland annat autentiserin
 Git-översikt och gateway fanns redan. Matrisens ursprungskolumn anger vilka
 krav som har ärvts och vidareutvecklats.
 
+Vid releasebygget visar `6395ede..64ed086` 63 ändrade filer, 3 842 tillagda
+och 179 borttagna rader. Totalt från `90d5abb` är det 77 filer, 5 918
+tillagda och 344 borttagna rader.
+
 ## Prestandaprov
 
 `dev/benchmark-client-render.js` kör den riktiga webbklienten och HTTP-tjänsten
@@ -104,7 +108,8 @@ följt av återställning från ett journalfört avbrott.
   turankare, sidning, strömning, förgrening och resume. Inga verkliga
   godkännanden besvarades automatiskt.
 - GUI-prober använder syntetiska data och lokal HTTPS-gateway. Dator
-  och mobil har visuellt granskats. Se [skärmbilder](screenshots/).
+  och mobil har visuellt granskats. Slutproberna passerade för dator,
+  mobilgateway och surfplattebredd. Se [skärmbilder](screenshots/).
 - Releaseprovet byter riktiga temporära Git-arkiv och lokala
   daemonprocesser. En isolerad ersättare styr systemd-kommandon.
   Väntan, avbrott, återställning och startfel provas. Värdens systemd
@@ -121,3 +126,16 @@ Redigering av redan skickade turer saknar verifierad semantik.
 Omedelbar iOS-notis kräver extern upstream enligt ntfy; ingen sådan
 konfigurerades. Fysisk mobil, hjälpmedel och långvarig användning
 på verklig mobilanslutning återstår att verifiera.
+
+## DEV-kandidat
+
+- Gren `codex/primary-development-client`.
+- Arbetskopia `/home/oscar/.local/share/codex-status/instances/rosetta/codex-home/worktrees/primary-development-client/codex-status`.
+- Byggd från ren commit `64ed0867a6a6930662ac37eab17122ef21ee496f`.
+- Kandidat `release.FJlj4u`, SHA-256
+  `fc354c1bb7955673806c180acee2165776728c4490dec8c75da7f21ac2d41bea`.
+- Integritetskontroll och Node-syntaxkontroll passerade. Kandidaten är förberedd
+  och har inte aktiverats. `current` förblev `release.xC2tcA`, och `previous`
+  samt `staged` förblev `release.OVnMGtvU`.
+- Denna kvittocommit innehåller endast dokumentation. Kandidaten innehåller
+  koden från byggcommit ovan.
