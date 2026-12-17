@@ -1,3 +1,4 @@
+import { confirmDialog } from './dialogs.mjs';
 export function showReleases({rpc,call,el,button,notice,releaseId}) {
   if (document.querySelector('.client-release-dialog[open]')) return;
   const dialog = el('dialog',null,'client-dialog');
@@ -27,7 +28,7 @@ export function showReleases({rpc,call,el,button,notice,releaseId}) {
         })));
         if (desktop && ['requested','waiting','activating','recovering'].includes(request.state)) status.append(
           button('Kontrollera avbruten aktivering',()=>call(async ()=>{
-            if (!confirm('Kontrollera om aktiveringsprocessen har stannat och avsluta begäran om den har stannat?')) return;
+            if (!await confirmDialog('Kontrollera om aktiveringsprocessen har stannat och avsluta begäran om den har stannat?',{confirmLabel:'Kontrollera'})) return;
             await rpc('release/recover',{id:request.id,confirmation:request.id}); await load();
           })));
         rows.append(status);
@@ -60,7 +61,7 @@ export function showReleases({rpc,call,el,button,notice,releaseId}) {
             const option = el('option',label); option.value = value; mode.append(option);
           }
           row.append(mode,button(selection === 'rollback' ? 'Återställ' : 'Aktivera',()=>call(async ()=>{
-            if (!confirm((selection === 'rollback' ? 'Återställa föregående release?' : 'Aktivera denna release?')+
+            if (!await confirmDialog((selection === 'rollback' ? 'Återställa föregående release?' : 'Aktivera denna release?')+
               (mode.value === 'when-idle' ? ' Begäran gäller i högst 24 timmar.' : ''))) return;
             await rpc('release/activate',{selection,mode:mode.value,confirmation:selection});
             notice('Aktivering begärd.'); await load();

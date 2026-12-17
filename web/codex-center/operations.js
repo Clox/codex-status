@@ -1,3 +1,4 @@
+import { confirmDialog } from './dialogs.mjs';
 'use strict';
 
 const $ = id => document.getElementById(id);
@@ -132,10 +133,10 @@ function openDetail(type,id,instance) {
       summary.value='Källa: '+(item.title||item.id)+'\nTråd-ID: '+item.id+'\n\nBeskriv arbetet och nästa steg här.';
       const submit=el('button','Öppna ny konversation','button primary'); submit.type='submit';
       form.append(el('p','Den äldre trådens historik och kontobehörighet överförs inte. Redigera sammanfattningen innan du fortsätter.'),summary,submit);
-      form.onsubmit=e=>{
+      form.onsubmit=async e=>{
         e.preventDefault();
         try {
-          if(localStorage.getItem('codex-legacy-handoff') && !confirm('Ersätt den sparade överlämningen på den här enheten?')) return;
+          if(localStorage.getItem('codex-legacy-handoff') && !await confirmDialog('Ersätt den sparade överlämningen på den här enheten?',{confirmLabel:'Ersätt'})) return;
           localStorage.setItem('codex-legacy-handoff',JSON.stringify({summary:summary.value,projectId:item.project?.id||null,source:item.id}));
         } catch { notice('Överlämningen kunde inte sparas.',true); return; }
         dialog.close(); closeDrawer();
@@ -335,7 +336,7 @@ function showGovernance(projectId) {
     const check=await action({type:'governance-release-check',projectId,...values});
     const message=[...(check.blockers||[]),...(check.warnings||[])].join('\n');
     if (check.blockers?.length) {notice('Release blockerad: '+message,true);return;}
-    if (confirm('Förbered endast ett manifest?\n'+message))
+    if (await confirmDialog('Förbered endast ett manifest?\n'+message,{confirmLabel:'Förbered'}))
       await action({type:'governance-release-prepare',projectId,...values});
   },again)));
 }
@@ -697,7 +698,7 @@ function mobilePairingDialog() {
       const row=el('div',null,'thread-row');
       row.append(el('strong',device.name),el('small','Senast sedd '+date(device.lastSeen)),
         btn('Återkalla',async()=>{
-          if(!confirm('Återkalla åtkomsten för '+device.name+'?'))return;
+          if(!await confirmDialog('Återkalla åtkomsten för '+device.name+'?',{confirmLabel:'Återkalla'}))return;
           if(await run({action:'revoke',id:device.id}))await refresh();
         }));
       devices.append(row);

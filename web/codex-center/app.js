@@ -1,3 +1,4 @@
+import { confirmDialog, promptDialog } from './dialogs.mjs';
 'use strict';
 
 const NAV = [
@@ -264,7 +265,7 @@ function renderAccounts() {
     append(copy, make('div', `5H ${account.fiveHourRemaining == null ? '?' : `${account.fiveHourRemaining}% kvar`} · reset ${resetTime(account.fiveHourResetAt)} · Weekly ${account.weeklyRemaining == null ? '?' : `${account.weeklyRemaining}% kvar`} · reset ${resetTime(account.weeklyResetAt)}`, 'meta-line'));
     append(copy, make('div', `Källa ${account.source} · senaste verifiering ${formatTime(account.lastSuccessAt)}`, 'meta-line'));
     const action = button(account.active ? 'Aktivt' : 'Byt till konto', async () => {
-      if (!window.confirm(`Byta ${account.instanceName} till ${account.label}? Det kan starta om den valda instansen efter verifiering.`)) return;
+      if (!await confirmDialog(`Byta ${account.instanceName} till ${account.label}? Det kan starta om den valda instansen efter verifiering.`,{confirmLabel:"Byt konto"})) return;
       try {
         const result = await post('/api/accounts/switch', { instanceId: account.instanceId, accountRef: account.accountRef });
         showNotice(`Kontot byttes i ${result.instanceId}.`);
@@ -464,7 +465,7 @@ function renderWorktrees() {
     if (worktree.reservation) {
       append(controls, button('Check-in', async () => { try { await post(`/api/reservations/${encodeURIComponent(worktree.reservation.id)}/check-in`, {}); } catch {} }, { small: true }),
         button('Frigör reservation', async () => {
-          if (!window.confirm(`Frigöra reservation ${worktree.reservation.id}? Uppgiften markeras inte som färdig.`)) return;
+          if (!await confirmDialog(`Frigöra reservation ${worktree.reservation.id}? Uppgiften markeras inte som färdig.`,{confirmLabel:"Frigör"})) return;
           try { await post(`/api/reservations/${encodeURIComponent(worktree.reservation.id)}/release`, { confirmation: worktree.reservation.id }); } catch {}
         }, { small: true, kind: 'danger' }));
     } else {
@@ -528,13 +529,13 @@ function renderTasks() {
       }, { small: true, disabled: Boolean(activeReservation), title: activeReservation ? 'En aktiv reservation finns redan.' : '' }));
     if (task.status === 'in-progress' && !activeReservation) append(controls,
       button('Begär granskning', async () => {
-        const reason = window.prompt('Sammanfatta resultatet för granskning:', 'Resultat klart för manuell granskning.');
+        const reason = await promptDialog('Sammanfatta resultatet för granskning:', 'Resultat klart för manuell granskning.');
         if (reason === null) return;
         try { await post(`/api/tasks/${encodeURIComponent(task.id)}/status`, { status: 'review', reason }); } catch {}
       }, { small: true }));
     if (task.status === 'review') append(controls,
       button('Markera färdig', async () => {
-        const confirmation = window.prompt(`Skriv DONE ${task.id} för att markera uppgiften som färdig:`);
+        const confirmation = await promptDialog(`Skriv DONE ${task.id} för att markera uppgiften som färdig:`);
         if (confirmation === null) return;
         try { await post(`/api/tasks/${encodeURIComponent(task.id)}/status`, { status: 'done', confirmation }); } catch {}
       }, { small: true, kind: 'primary' }));

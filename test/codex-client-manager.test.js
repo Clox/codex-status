@@ -481,12 +481,41 @@ test('plan events, observed settings and guarded implementation preserve the sam
   await assert.rejects(m.dispatch({action:'prepare-implementation',...fields,worktreeId:'missing'}),/TURN_STATE_REQUIRES_REVIEW/);
   server.emit('notification',{method:'turn/completed',params:{threadId:r.thread.id,turn:{id:m.turns.get(r.thread.id),status:'completed'}}});
   const tree=await m.dispatch({action:'worktree',projectId:'test'});
-  await m.dispatch({action:'prepare-implementation',...fields,worktreeId:tree.id});
+  await m.dispatch({action:'stage-plan-worktree',...fields,worktreeId:tree.id});
+  await m.dispatch({action:'prepare-implementation',...fields});
   await m.dispatch({action:'send',...fields,text:'Implement',model:'test',mode:'default',requestId:'implement'});
   const turn=server.calls.filter(c=>c.method==='turn/start').at(-1).params;
   assert.equal(turn.collaborationMode.mode,'default');
   assert.equal(turn.collaborationMode.settings.model,'test');
   assert.equal(turn.sandboxPolicy.type,'workspaceWrite');
   assert.equal(turn.cwd,m.state.threads[r.thread.id].cwd);
+  assert.equal(m.state.threads[r.thread.id].writable,true);
+});
+
+
+test('multiline plan titles and failed resume reuse one checkout and reservation', async t => {
+  const {manager:m,servers,storePath}=fixture(t);
+  const a=await m.dispatch({action:'register',name:'A'});
+  const r=await m.dispatch({action:'start',accountId:a.id,projectId:'test',requestId:'start'});
+  const fields={accountId:a.id,threadId:r.thread.id}, server=servers[0];
+  const original=server.request.bind(server);
+  server.request=async(method,params)=>method==='collaborationMode/list'?{data:[{mode:'plan'},{mode:'default'}]}:original(method,params);
+  await m.dispatch({action:'send',...fields,text:'=== TENKI ===\n\nStor plan',mode:'plan',requestId:'plan'});
+  m.state.threads[r.thread.id].title='=== TENKI ===\n\nStor plan';
+  server.emit('notification',{method:'turn/completed',params:{threadId:r.thread.id,turn:{id:m.turns.get(r.thread.id),status:'completed'}}});
+  const request=server.request.bind(server); let fail=true;
+  server.request=async(method,params)=>{
+    if(method==='thread/resume' && fail){fail=false;throw Error('APP_SERVER_TIMEOUT');}
+    return request(method,params);
+  };
+  await assert.rejects(m.dispatch({action:'prepare-implementation',...fields}),/PLAN_RESUME_FAILED/);
+  const prep={...m.state.threads[r.thread.id].planPreparation};
+  assert.ok(prep.worktreeId);assert.ok(prep.reservationId);
+  await m.dispatch({action:'prepare-implementation',...fields});
+  await m.dispatch({action:'prepare-implementation',...fields});
+  const store=JSON.parse(fs.readFileSync(storePath,'utf8'));
+  assert.equal(store.worktrees.filter(w=>w.id===prep.worktreeId).length,1);
+  assert.equal(store.reservations.filter(w=>w.worktreeId===prep.worktreeId).length,1);
+  assert.equal(store.tasks.filter(w=>w.id===prep.taskId).length,1);
   assert.equal(m.state.threads[r.thread.id].writable,true);
 });

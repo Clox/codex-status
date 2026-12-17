@@ -472,3 +472,5 @@
 .client-working-time{font-variant-numeric:tabular-nums;color:var(--muted)}
 .project-nav-working{display:inline-block;width:10px;height:10px;border:1.5px solid var(--line);border-top-color:var(--teal);border-radius:50%;margin-right:5px;vertical-align:-1px;animation:tenki-spin 1s linear infinite}
 @media(prefers-reduced-motion:reduce){.project-nav-working{animation:none}}
+.tenki-dialog-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:20px}
+.tenki-confirm-dialog p{white-space:pre-wrap;overflow-wrap:anywhere}

@@ -1,3 +1,4 @@
+import { confirmDialog, promptDialog } from './dialogs.mjs';
 import { mountWorkspaceLayout } from './workspace-layout.js';
 import { mountProjectNavigation, threadKey, workspaceThreads } from './project-navigation.mjs';
 import { showReleases as openReleases } from './release-ui.js';
@@ -318,18 +319,17 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     if (!current || overview?.turns?.[fields.threadId] || overview?.status?.[fields.threadId]!=='completed' ||
         current.lastMode!=='plan') return;
     const chosen={model:model.value || null,effort:effort.value || null};
-    if (!current.writable && !confirm('Skapa en separat arbetskopia, ge Codex skrivbehörighet där och starta implementationen i Standard? Ditt utkast bevaras.')) return;
     preparingPlan=true;
     try {
+      if (!current.writable && !await confirmDialog('Skapa eller återanvänd en separat arbetskopia och starta implementationen i Standard med skrivbehörighet där. Ditt utkast bevaras.', {title:'Implementera planen',confirmLabel:'Implementera'})) return;
       if (!current.writable) {
-        const tree=await rpc('worktree',{projectId:current.projectId});
-        await rpc('prepare-implementation',{...fields,worktreeId:tree.id});
+        await rpc('prepare-implementation',fields);
       }
       if (!selected || draftKey(selected)!==draftKey(fields)) { await refresh(); return; }
       mode.value='default'; saveSettings();
       await rpc('send',{...fields,text:'Implementera den godkända planen.',...chosen,mode:'default',requestId:crypto.randomUUID()});
       await refresh();
-    } catch (e) { notice(friendly(e)+' · Kontrollera arbetskopian och status före nytt försök.',true); }
+    } catch (e) { notice('Implementeringen kunde inte förberedas. '+friendly(e),true); }
     finally { preparingPlan=false; }
   }
   const send = el('button', 'Skicka', 'button client-send'); send.type = 'submit';
@@ -462,11 +462,34 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     TURN_STATE_UNKNOWN:'Körningens status kunde inte verifieras.',
     REQUEST_EXPIRED:'Begäran gäller inte längre. Kontrollera den aktuella körningen.'
   };
-  function friendly(error) { return messages[error?.message] || 'Åtgärden kunde inte slutföras. Kontrollera status och försök igen.'; }
+  Object.assign(messages,{
+    INVALID_TASK_TITLE:'Uppgiftens titel kunde inte användas. Ingen implementation startades.',
+    PLAN_NOT_COMPLETED:'Planeringen måste vara avslutad innan den kan implementeras.',
+    PLAN_WORKTREE_MISMATCH:'Den förberedda arbetskopian kunde inte verifieras. Den har bevarats för granskning.',
+    PLAN_RESUME_FAILED:'Codex kunde inte återuppta tråden med skrivbehörighet. Arbetskopian och reservationen har sparats för ett nytt försök.',
+    WORKTREE_CREATE_FAILED:'Git kunde inte skapa arbetskopian. Kontrollera diskutrymme och projektets Git-status.',
+    DEVELOPMENT_BRANCH_UNAVAILABLE:'Projektets utvecklingsgren kunde inte hittas.',
+    WORKTREE_RESERVED:'Arbetskopian har en annan aktiv reservation. Granska samordningen.',
+    WORKTREE_PROTECTED:'Arbetskopian är skyddad och kan inte användas för skrivning.',
+    WORKTREE_PROJECT_MISMATCH:'Arbetskopian tillhör inte det förväntade projektet.'
+  });
+  function friendly(error) { return messages[error?.message] || ('Åtgärden kunde inte slutföras'+(/^[A-Z0-9_]+$/.test(error?.message || '') ? ' ('+error.message+')' : '')+'. Kontrollera status före nytt försök.'); }
   function call(fn) { return Promise.resolve().then(fn).catch(e => notice(friendly(e), true)); }
   function selectedFields() { return selected ? { accountId: selected.accountId, threadId: selected.threadId } : {}; }
   const statusLabels = { ready:'Redo', running:'Arbetar', tool:'Verktygsarbete', 'waiting-approval':'Väntar på godkännande',
     'waiting-input':'Väntar på svar', completed:'Avslutad', interrupted:'Avbruten', failed:'Fel', unknown:'Okänd kontakt' };
+  const settingsMenus=()=>document.querySelectorAll('.client-compose-settings[open], .client-new-options[open]');
+  const dismissSettings=e=>{
+    for(const menu of settingsMenus()) if(!menu.contains(e.target)) menu.open=false;
+  };
+  const escapeSettings=e=>{
+    if(e.key!=='Escape' || document.querySelector('dialog[open]')) return;
+    const menus=[...settingsMenus()];
+    for(const menu of menus) menu.open=false;
+    menus.at(-1)?.querySelector('summary')?.focus();
+  };
+  document.addEventListener('pointerdown',dismissSettings);
+  document.addEventListener('keydown',escapeSettings);
   function setEfforts() {
     effort.replaceChildren(); option(effort, '', 'Standardnivå');
     const m = models.find(x => x.model === model.value);
@@ -666,7 +689,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
           button('Flytta upp', () => call(() => changeQueue('move', { itemId:item.id, direction:'up' }))),
           button('Flytta ned', () => call(() => changeQueue('move', { itemId:item.id, direction:'down' }))));
         if (item.state !== 'sending') row.append(button('Ta bort', () => call(async () => {
-          if (item.state === 'uncertain' && !confirm('Kontrollera historiken först. Ta bort den osäkra köposten?')) return;
+          if (item.state === 'uncertain' && !await confirmDialog('Kontrollera historiken först. Ta bort den osäkra köposten?', {confirmLabel:'Ta bort'})) return;
           await changeQueue('delete', { itemId:item.id });
         })));
       }
@@ -890,7 +913,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         title.append(el('strong', a.name), el('span', info?.account ? 'Inloggad' : info?.error ? 'Status kunde inte hämtas' : info ? 'Utloggad' : 'Kontrollerar…',
           'client-badge' + (info?.account ? ' online' : '')));
         row.append(title, button('Byt lokalt namn', () => call(async () => {
-          const name = prompt('Lokalt kontonamn', a.name);
+          const name = await promptDialog('Lokalt kontonamn', a.name);
           if (!name?.trim()) return;
           await rpc('rename-account', { accountId: a.id, name: name.trim() });
           await refresh(); renderAccounts();
@@ -904,11 +927,11 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
           for (const line of [quotaText(limits?.primary, 'Första perioden'), quotaText(limits?.secondary, 'Andra perioden')])
             if (line) row.append(el('p', line, 'client-quota'));
           row.append(button('Återautentisera', () => call(async () => {
-            if (!confirm('Logga ut denna profil och starta en ny inloggning? Pågående körningar måste vara avslutade.')) return;
+            if (!await confirmDialog('Logga ut denna profil och starta en ny inloggning? Pågående körningar måste vara avslutade.',{confirmLabel:'Återautentisera'})) return;
             await rpc('logout', { accountId:a.id });
             accountInfo.delete(a.id); await startLogin(a.id);
           })), button('Logga ut', () => call(async () => {
-            if (!confirm('Logga ut? Konversationerna finns kvar och kan öppnas när du loggar in på samma konto igen.')) return;
+            if (!await confirmDialog('Logga ut? Konversationerna finns kvar och kan öppnas när du loggar in på samma konto igen.',{confirmLabel:'Logga ut'})) return;
             await rpc('logout', { accountId: a.id }); loginInfo.delete(a.id);
             await checkAccount(a.id); await refresh(); renderAccounts();
           })));
@@ -978,12 +1001,12 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         }),
         pinThread: (t, enabled) => call(() => pinThread(t, enabled)),
         rename: t => call(async () => {
-          const name = prompt('Konversationens titel', t.title || '');
+          const name = await promptDialog('Konversationens titel', t.title || '');
           if (!name?.trim()) return;
           await rpc('rename', { accountId:t.accountId, threadId:t.threadId, name:name.trim() }); await refresh();
         }),
         archive: t => call(async () => {
-          if (!confirm('Arkivera konversationen?')) return;
+          if (!await confirmDialog('Arkivera konversationen?',{confirmLabel:'Arkivera'})) return;
           await rpc('archive', { accountId:t.accountId, threadId:t.threadId });
           if (selected && threadKey(selected) === threadKey(t)) {
             selected = null; composer.hidden = true; toolbar.replaceChildren(); history.replaceChildren(); waits.replaceChildren();
@@ -1268,7 +1291,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       }
       if (pendingHandoff) {
         const incoming=pendingHandoff; pendingHandoff=null;
-        if (!prompt.value || confirm('Ersätt det lokala utkastet med överlämningen?')) {
+        if (!prompt.value || await confirmDialog('Ersätt det lokala utkastet med överlämningen?',{confirmLabel:'Ersätt'})) {
           prompt.value=incoming.summary || ''; grow(); saveNew();
         }
       }
@@ -1345,7 +1368,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         const load = button('Granska och använd', () => call(async () => {
           if (!choice.value) return;
           const h = await rpc('handoff/read', { id:choice.value });
-          if (prompt.value && !confirm('Ersätt det aktuella utkastet med överlämningen?')) return;
+          if (prompt.value && !await confirmDialog('Ersätt det aktuella utkastet med överlämningen?',{confirmLabel:'Ersätt'})) return;
           if (has(project, h.projectId) && project.value!==h.projectId) {
             project.value = h.projectId; await bindNew(); await applyDefaults();
           }
@@ -1353,7 +1376,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
           handoffPanel.open = false; prompt.focus();
         }));
         const remove = button('Ta bort', () => call(async () => {
-          if (!choice.value || !confirm('Ta bort den sparade överlämningen?')) return;
+          if (!choice.value || !await confirmDialog('Ta bort den sparade överlämningen?',{confirmLabel:'Ta bort'})) return;
           await rpc('handoff/delete', { id:choice.value }); choice.selectedOptions[0].remove();
         }));
         handoffPanel.append(choice, load, remove);
@@ -1541,7 +1564,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     }));
     recoverButton.dataset.recover = '';
     const compactButton = button('Komprimera kontext', () => call(async () => {
-      if (!confirm('Komprimera konversationens kontext? Det kan använda modellkvot.')) return;
+      if (!await confirmDialog('Komprimera konversationens kontext? Det kan använda modellkvot.',{confirmLabel:'Komprimera'})) return;
       await rpc('compact', { ...selectedFields(), requestId: crypto.randomUUID() });
       await refresh();
     }));
@@ -1563,11 +1586,11 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         await openThread({ threadId: f.thread.id, accountId: t.accountId });
       })),
       button('Byt namn', () => call(async () => {
-        const name = prompt('Trådtitel', r.thread?.name || '');
+        const name = await promptDialog('Trådtitel', r.thread?.name || '');
         if (name) { await rpc('rename', { ...selectedFields(), name }); await refresh(); toolbar.firstChild.querySelector('strong').textContent = name; }
       })),
       button('Arkivera', () => call(async () => {
-        if (!confirm('Arkivera tråden?')) return;
+        if (!await confirmDialog('Arkivera tråden?',{confirmLabel:'Arkivera'})) return;
         await rpc('archive', selectedFields()); selected = null; composer.hidden = true;
         toolbar.replaceChildren(); history.replaceChildren(); await refresh();
       })));
@@ -1581,7 +1604,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       const check = await rpc('release/check', { accountId:t.accountId, threadId:t.threadId });
       if (!check.eligible || version !== selectionVersion) return;
       actions.append(button('Förbered DEV', () => call(async () => {
-        if (!confirm('Förbered en DEV-release från arbetskopians committade HEAD?')) return;
+        if (!await confirmDialog('Förbered en DEV-release från arbetskopians committade HEAD?',{confirmLabel:'Förbered'})) return;
         const candidate = await rpc('release/prepare', { accountId:t.accountId, threadId:t.threadId });
         notice('Förberedd ' + candidate.id + '. Öppna DEV-releaser för aktivering.');
       })));
@@ -1971,6 +1994,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     disposed = true; clearInterval(elapsedTimer); ++selectionVersion; ++queueLoading; ++searchGeneration; clearTimeout(pollTimer);
     sync.dispose(); clearTimeout(searchTimer);
     document.removeEventListener('keydown', onShortcut);
+    document.removeEventListener('pointerdown',dismissSettings); document.removeEventListener('keydown',escapeSettings);
     delete document.body.dataset.workspaceText; document.body.classList.remove('workspace-compact');
     document.removeEventListener('visibilitychange', onVisibility); window.removeEventListener('online', onVisibility);
     window.removeEventListener('focus',onVisibility);
