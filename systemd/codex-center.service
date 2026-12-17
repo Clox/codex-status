@@ -1,5 +1,5 @@
 [Unit]
-Description=Codex Status local development center
+Description=Tenki local development center
 After=default.target
 
 [Service]

@@ -1,0 +1,11 @@
+{
+  "desktop": true,
+  "types": ["completed", "question", "approval", "failed", "quota", "review", "blocked", "release"],
+  "mobile": {
+    "enabled": true,
+    "origin": "https://REPLACE_WITH_PRIVATE_NTFY_HOST.ts.net",
+    "topic": "REPLACE_WITH_RANDOM_TOPIC",
+    "token": "REPLACE_WITH_WRITE_ACCOUNT_TOKEN",
+    "appOrigin": "https://REPLACE_WITH_TENKI_HOST.ts.net:8447"
+  }
+}

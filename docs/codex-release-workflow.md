@@ -1,6 +1,6 @@
 # DEV-release från gränssnittet
 
-En skrivbar konversation i det konfigurerade Codex Status-repot kan förbereda en release från en ren, committad arbetskopia. Förberedelsen arkiverar exakt Git-commit, kontrollerar Node-syntax och sparar ett SHA-256-värde för innehållet. Den påverkar inte den aktiva tjänsten. Kontrollerna i dialogen visar endast de kontroller som faktiskt utförts. Fullständig regression och manuell granskning behöver genomföras separat.
+En skrivbar konversation i det konfigurerade Tenki-repot kan förbereda en release från en ren, committad arbetskopia. Förberedelsen arkiverar exakt Git-commit, kontrollerar Node-syntax och sparar ett SHA-256-värde för innehållet. Den påverkar inte den aktiva tjänsten. Kontrollerna i dialogen visar endast de kontroller som faktiskt utförts. Fullständig regression och manuell granskning behöver genomföras separat.
 
 Öppna **DEV-releaser** i datorns inställningar för att se aktiv version, återställningsversion, kandidater och senaste aktiveringsbegäran. Nya kandidater visar gren, commit, commitsammanfattning, byggtid och syntakskontroll. Äldre versioner kan sakna metadata. Aktivering och återställning kräver en uttrycklig bekräftelse på datorn. Mobilen kan läsa status och förbereda kandidater, men gatewayen tillåter inte aktivering, avbrytande eller återställning.
 

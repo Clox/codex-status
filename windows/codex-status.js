@@ -377,7 +377,7 @@ async function startInteractive() {
     throw new Error('Start this status window from Windows Terminal or a PowerShell console.');
   }
   const loc = locations();
-  process.stdout.write('\x1b]0;Codex status · Windows\x07');
+  process.stdout.write('\x1b]0;Tenki · Windows\x07');
   let stopped = false;
   let busy = false;
   let message = '';
@@ -552,7 +552,7 @@ if (require.main === module) {
   const operation = process.argv[2];
   const run = operation === '--once' ? printOnce : startInteractive;
   run().catch(error => {
-    process.stderr.write(`Codex status failed safely: ${error.message}\n`);
+    process.stderr.write(`Tenki failed safely: ${error.message}\n`);
     process.exitCode = 1;
   });
 }

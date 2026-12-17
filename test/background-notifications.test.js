@@ -23,6 +23,9 @@ test('only private HTTPS Tailnet origins and authenticated topic configuration a
   assert.throws(()=>config({mobile:{enabled:true,...mobile,token:''}}),/NOTIFY_MOBILE_INVALID/);
   assert.deepEqual(config({}),{types:['completed','question','approval','interrupted','failed','quota','review','blocked','release'],desktop:false,mobile:null});
   assert.equal(config({mobile:{enabled:true,...mobile}}).mobile.origin,mobile.origin);
+  assert.equal(config({mobile:{enabled:true,...mobile,appOrigin:'https://dev.example.ts.net:8447'}}).mobile.appOrigin,
+    'https://dev.example.ts.net:8447');
+  assert.throws(()=>config({mobile:{enabled:true,...mobile,origin:'https://notify.example.ts.net:8447'}}),/NOTIFY_ORIGIN_INVALID/);
   assert.throws(()=>config({types:['secret']}),/NOTIFY_TYPES_INVALID/);
 });
 test('private JSON rejects public permissions and symlinks',t=>{
@@ -65,7 +68,7 @@ test('mobile publishes generic text only, pins DNS, and refuses public DNS or re
 test('desktop notifications use fixed arguments without shell or private content',async ()=>{
   let args;
   await desktopNotify('failed',async (...a)=>{args=a;});
-  assert.equal(args[0],'notify-send'); assert.deepEqual(args[1],['--app-name=Codex Status','Codex Status','Ett arbete behöver kontrolleras.']);
+  assert.equal(args[0],'notify-send'); assert.deepEqual(args[1],['--app-name=Tenki','Tenki','Ett arbete behöver kontrolleras.']);
 });
 test('snapshot only includes live pending requests and strips titles and account data',async t=>{
   const dir=temp(t), root=path.join(dir,'client'), store=path.join(dir,'store.json');

@@ -59,7 +59,7 @@ def save_seen(values):
 def show_notification(item):
     if not Notify:
         return
-    n = Notify.Notification.new('Codex Status DEV', item.get('title') or 'Ny uppmärksamhet', 'applications-development')
+    n = Notify.Notification.new('Tenki DEV', item.get('title') or 'Ny uppmärksamhet', 'applications-development')
     if 'actions' in (Notify.get_server_caps() or []):
         n.add_action('open', 'Öppna', lambda *_: open_item(item))
         n.add_action('default', 'Öppna', lambda *_: open_item(item))
@@ -105,22 +105,22 @@ def poll():
                     show_notification(item)
         # Keep a bounded history to avoid repeat notifications after a temporary disappearance.
         save_seen(set(list(seen or [])[-1000:]) | keys)
-        icon.set_tooltip_text('Codex Status DEV · ' + str(data.get('running', 0)) +
+        icon.set_tooltip_text('Tenki DEV · ' + str(data.get('running', 0)) +
                               ' pågående · ' + str(len(items)) + ' behöver uppmärksamhet')
         update_icon(data.get('running', 0), bool(items))
     except (OSError, ValueError, KeyError):
-        icon.set_tooltip_text('Codex Status DEV · tjänsten svarar inte')
+        icon.set_tooltip_text('Tenki DEV · tjänsten svarar inte')
         icon.set_from_icon_name('applications-development')
     return True
 
 icon = Gtk.StatusIcon.new_from_icon_name('applications-development')
-icon.set_title('Codex Status DEV')
+icon.set_title('Tenki DEV')
 icon.set_visible(True)
 icon.connect('activate', lambda *_: launch('open'))
 
 def menu(*_):
     m = Gtk.Menu()
-    for label, args in [('Öppna Codex Status DEV', ('open',)), ('Stoppa Codex Status DEV', ('stop',))]:
+    for label, args in [('Öppna Tenki DEV', ('open',)), ('Stoppa Tenki DEV', ('stop',))]:
         item = Gtk.MenuItem.new_with_label(label)
         item.connect('activate', lambda _item, a=args: launch(*a))
         m.append(item)
@@ -129,7 +129,7 @@ def menu(*_):
 
 icon.connect('popup-menu', menu)
 if Notify:
-    Notify.init('Codex Status DEV')
+    Notify.init('Tenki DEV')
 def initial_poll():
     poll()
     return False

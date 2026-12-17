@@ -660,8 +660,8 @@ async function start() {
     mode.textContent = state.bootstrap.sourceReadOnly ? 'DEV · verkliga källor skrivskyddade' : state.bootstrap.readOnly ? 'Skrivskyddad' : 'Lokala åtgärder';
     mode.classList.add(state.bootstrap.sourceReadOnly || state.bootstrap.readOnly ? 'readonly' : 'local');
     if (state.bootstrap.sourceReadOnly) {
-      document.title = 'Codex Status DEV';
-      document.querySelector('.brand strong').textContent = 'Codex Status DEV';
+      document.title = 'Tenki DEV';
+      document.querySelector('.brand strong').textContent = 'Tenki DEV';
       document.querySelector('.brand small').textContent = 'Separat datalager';
       document.getElementById('service-label').textContent = 'DEV · skrivskyddade källor';
     }
@@ -690,7 +690,7 @@ async function start() {
   } catch (error) {
     document.getElementById('service-label').textContent = 'Tjänsten svarar inte';
     document.getElementById('service-dot').classList.remove('online');
-    pageRoot.append(make('div', `Kunde inte ansluta till Codex Status: ${error.message}`, 'callout'));
+    pageRoot.append(make('div', `Kunde inte ansluta till Tenki: ${error.message}`, 'callout'));
   }
 }
 

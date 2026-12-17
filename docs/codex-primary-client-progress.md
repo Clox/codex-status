@@ -1,4 +1,4 @@
-# Codex Status som primär klient
+# Tenki som primär klient
 
 ## Arbetsläge 2026-12-16
 
@@ -38,7 +38,7 @@ SameSite=Strict och gäller i högst 180 dagar. Återkallning får omedelbar
 effekt. Gatewayen tillåter endast uttryckligen listade API-anrop och litar
 inte på vidarebefordrade identitetshuvuden.
 
-Öppna Codex Status på datorn och välj Inställningar → Allmänt →
+Öppna Tenki på datorn och välj Inställningar → Allmänt →
 Parkoppla mobil och hantera enheter. Skapa en kod och skanna QR-koden med
 mobilens kamera eller öppna adressen och skriv koden. Mobilen måste vara
 ansluten till Tailscale. Enheter kan återkallas i samma dialog. Kommandot
@@ -211,11 +211,11 @@ App Server-processer aktiverar flaggan och använder det vanliga
 frågeprotokollet. `node dev/probe-client-question.js` verifierar det med
 syntetisk modell. Ett framtida versionsbyte kräver nytt protokollprov.
 
-## Självutveckling i Codex Status
+## Självutveckling i Tenki
 
 Efter aktivering av `release.rqOgIEcG` skapades en separat arbetskopia
 från projektets utvecklingsgren `codex/status-primary-client` direkt i
-Codex Status. Tråd `01a280d1-f8c7-77f1-83a0-d6471d654c52` frågade via
+Tenki. Tråd `01a280d1-f8c7-77f1-83a0-d6471d654c52` frågade via
 `item/tool/requestUserInput` om återhämtningsavsnittets omfattning.
 Användarens uttryckliga val skickades till den aktuella GUI-begäran.
 Körningen skrev dokumentationen och körde `git diff --check`. Diffen

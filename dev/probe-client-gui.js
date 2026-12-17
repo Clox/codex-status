@@ -165,7 +165,11 @@ async function main() {
     await evaluate("location.assign('/login')");
     await wait("location.pathname==='/' && !!document.querySelector('.client-new')");
     assert.equal(pairing.list()[0].name,'Testmobil');
-    await wait("!!navigator.serviceWorker.controller");
+    try { await wait("!!navigator.serviceWorker.controller"); }
+    catch (error) {
+      const state=await cdp('Runtime.evaluate',{expression:"(async()=>{try{const r=await navigator.serviceWorker.register('/mobile-sw.js');return {active:r.active?.state,waiting:r.waiting?.state,installing:r.installing?.state}}catch(e){return String(e)}})()",awaitPromise:true,returnByValue:true});
+      throw Error(error.message+' serviceWorker='+JSON.stringify(state.result.value));
+    }
     let manifest;
     for(let i=0;i<100;i++) {
       manifest=await cdp('Page.getAppManifest');
@@ -173,7 +177,7 @@ async function main() {
       await sleep(100);
     }
     assert.equal(JSON.parse(manifest.data).display,'standalone');
-    const cached=await evaluate("(async()=>{const c=await caches.open('codex-status-offline-v2');return (await c.keys()).map(r=>new URL(r.url).pathname)})()");
+    const cached=await evaluate("(async()=>{const c=await caches.open('codex-status-offline-v3');return (await c.keys()).map(r=>new URL(r.url).pathname)})()");
     assert.ok(cached.includes('/mobile-offline.html'));
     assert.ok(cached.every(p=>!p.startsWith('/api/')));
     await cdp('Network.enable');

@@ -34,5 +34,5 @@ test('DEV installation and rollback preserve state and only use the isolated hom
   assert.equal(fs.realpathSync(path.join(base, 'current')), first);
   assert.equal(fs.realpathSync(path.join(base, 'previous')), second);
   assert.equal(fs.readFileSync(marker, 'utf8'), 'preserve');
-  assert.match(fs.readFileSync(path.join(root, '.local/share/applications/codex-status-dev.desktop'), 'utf8'), /Codex Status DEV/);
+  assert.match(fs.readFileSync(path.join(root, '.local/share/applications/codex-status-dev.desktop'), 'utf8'), /Tenki DEV/);
 });

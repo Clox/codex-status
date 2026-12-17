@@ -1,12 +1,12 @@
-# Codex Status DEV
+# Tenki DEV
 
 DEV är en separat lokal installation med skrivskyddad åtkomst till befintliga Codex-profiler och Git-repon.
 
 ## Start och stopp
 
-Öppna **Codex Status DEV** i Linux Mints programmeny. Ett separat appfönster öppnas när en Chromium-baserad webbläsare finns installerad. Annars används standardwebbläsaren.
+Öppna **Tenki DEV** i Linux Mints programmeny. Ett separat appfönster öppnas när en Chromium-baserad webbläsare finns installerad. Annars används standardwebbläsaren.
 
-Använd **Codex Status DEV – Stoppa** i programmenyn för att stoppa DEV-tjänsten och dess appfönster. Ordinarie Codex och observatörer påverkas inte.
+Använd **Tenki DEV – Stoppa** i programmenyn för att stoppa DEV-tjänsten och dess appfönster. Ordinarie Codex och observatörer påverkas inte.
 
 Alternativt finns kommandona `~/.local/share/codex-status-dev/bin/codex-status-dev open`, `stop` och `status`.
 

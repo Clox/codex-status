@@ -71,7 +71,7 @@ async function serve(flags, storePath) {
   const service = createCenterServer({ port, readOnly: flags['read-only'] === true,
     observe: flags.observe === true || (!flags['read-only'] && flags['no-observe'] !== true), storePath });
   const address = await service.listen();
-  process.stdout.write(`Codex Status control center: ${address}\n`);
+  process.stdout.write(`Tenki control center: ${address}\n`);
   process.stdout.write(`Mode: ${flags['read-only'] ? 'read-only' : 'local actions enabled'}; ` +
     `${service.server.listening && (flags.observe || (!flags['read-only'] && !flags['no-observe'])) ? 'background observer enabled' : 'background observer disabled'}\n`);
   const close = async () => { await service.close(); process.exit(0); };

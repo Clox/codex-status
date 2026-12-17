@@ -1,4 +1,4 @@
-# Codex Status DEV – egen klient
+# Tenki DEV – egen klient
 
 ## Leverans och start
 
@@ -13,7 +13,7 @@ Starta och skicka för att inleda arbetet. Avbryt och Ge instruktion använder
 App Servers turn/interrupt respektive turn/steer.
 
 Ett stängt fönster stoppar inte tjänsten. Öppna DEV igen för att ansluta.
-**Codex Status DEV – Stoppa** stoppar också klienttjänsten och dess App
+**Tenki DEV – Stoppa** stoppar också klienttjänsten och dess App
 Servers. En reservation förblir aktiv tills den granskas och frigörs manuellt.
 Rollback görs med `codex-status-dev rollback`. Föregående DEV-release
 bevaras, liksom DEV-tillståndet. Den ordinarie installationen är orörd.
@@ -178,7 +178,7 @@ Installerad CLI 0.177.4 har versionsbundna scheman. accountSession/list och swit
 
 ## Första praktiska pilot
 
-Välj Codex Status och skapa en separat skrivande worktree i klienten. Välj konto, modell och nivå och ge en liten uppgift med testkrav. Växla tråd och stäng sedan GUI:t medan arbetet pågår. Öppna igen och kontrollera historik, reservation och eventuell fråga. Granska diff och testresultat före commit. Avbryt en separat körning och kontrollera status innan återupptagning. Använd inga produktionsåtgärder.
+Välj Tenki och skapa en separat skrivande worktree i klienten. Välj konto, modell och nivå och ge en liten uppgift med testkrav. Växla tråd och stäng sedan GUI:t medan arbetet pågår. Öppna igen och kontrollera historik, reservation och eventuell fråga. Granska diff och testresultat före commit. Avbryt en separat körning och kontrollera status innan återupptagning. Använd inga produktionsåtgärder.
 
 ## DEV och återställning
 
@@ -266,7 +266,7 @@ En levande begäran kan endast besvaras genom sitt aktuella protokoll-id.
 
 ## Självutveckling
 
-Öppna en skrivande Codex Status-tråd med giltig reservation. Committa
+Öppna en skrivande Tenki-tråd med giltig reservation. Committa
 ändringarna och välj **Förbered DEV**. Förberedelsen arkiverar exakt
 committat HEAD från den konfigurerade Git-repositorien och ändrar inte den
 aktiva releasen. En smutsig arbetskopia avvisas. Förberedda kandidater visas

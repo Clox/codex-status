@@ -1,4 +1,4 @@
-# Funktioner i terminalen och Codex Status DEV
+# Funktioner i terminalen och Tenki DEV
 
 Matrisen beskriver den levererade DEV-versionens täckning. Kommandona är de befintliga ingångarna. Bakgrundsarbetare och tekniska komponenter listas separat i den grafiska vyn under Inställningar → Terminalfunktioner.
 

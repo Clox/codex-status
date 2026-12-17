@@ -58,9 +58,9 @@ export async function observeNotifications(events) {
       const options = {body:messages[event.type],tag:event.key,data:{route:event.route},icon:'/mobile-icon-192.png'};
       try {
         const registration = 'serviceWorker' in navigator ? await navigator.serviceWorker.getRegistration() : null;
-        if (registration) await registration.showNotification('Codex Status',options);
+        if (registration) await registration.showNotification('Tenki',options);
         else {
-          const n = new Notification('Codex Status',options);
+          const n = new Notification('Tenki',options);
           n.onclick = ()=>{ window.focus(); location.hash = event.route; n.close(); };
         }
       } catch { /* Browser or OS may suppress notifications. */ }

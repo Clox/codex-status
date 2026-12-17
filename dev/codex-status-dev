@@ -92,7 +92,7 @@ case "${1:-open}" in
       url="${url}#${fragment}"
     fi
     start_service
-    if [[ -z $fragment ]] && command -v wmctrl >/dev/null && wmctrl -a 'Codex Status DEV' 2>/dev/null; then exit 0; fi
+    if [[ -z $fragment ]] && command -v wmctrl >/dev/null && wmctrl -a 'Tenki DEV' 2>/dev/null; then exit 0; fi
     browser=''
     for candidate in google-chrome chromium chromium-browser microsoft-edge; do
       if command -v "$candidate" >/dev/null 2>&1; then browser=$(command -v "$candidate"); break; fi
@@ -122,7 +122,7 @@ case "${1:-open}" in
     ln -sfn "$previous" "$base/current"
     ln -sfn "$current" "$base/previous"
     mv -T "$base/bin/.launcher-next" "$base/bin/codex-status-dev"
-    printf 'Tidigare DEV-version återställd. Starta Codex Status DEV igen.\n'
+    printf 'Tidigare DEV-version återställd. Starta Tenki DEV igen.\n'
     ;;
   cli)
     shift

@@ -1,5 +1,5 @@
 [Unit]
-Description=Codex Status DEV private background notifications
+Description=Tenki DEV private background notifications
 After=network-online.target
 
 [Service]

@@ -434,8 +434,8 @@ function setup() {
   navigation();
   const name=state.page==='client'?'Konversationer':nav.find(n=>n[0]===state.page)[1];
   $('page-title').textContent=name;
-  document.title='Codex Status DEV · '+name;
-  document.querySelector('.brand strong').textContent='Codex Status DEV';
+  document.title='Tenki DEV · '+name;
+  document.querySelector('.brand strong').textContent='Tenki DEV';
   document.querySelector('.brand small').textContent='Separat datalager';
   $('mode-badge').textContent=state.page==='client'?'DEV · Codex-klient':'DEV · skrivskyddade källor'; $('mode-badge').className='badge readonly';
   $('service-label').textContent='DEV · lokal klient'; $('service-dot').classList.add('online');
@@ -710,7 +710,7 @@ function mobilePairingDialog() {
     code.replaceChildren(image,el('p',result.code),el('small','Gäller till '+date(result.expires)+' och kan användas en gång.'),address);
     status.textContent='Skanna med mobilens kamera eller skriv koden i parkopplingsvyn.';
   });
-  dialog.append(heading,el('p','Anslut mobilen till Tailscale och öppna Codex Status-adressen.'),issue,code,status,devices,
+  dialog.append(heading,el('p','Anslut mobilen till Tailscale och öppna Tenki-adressen.'),issue,code,status,devices,
     btn('Stäng',()=>dialog.close()));
   dialog.addEventListener('close',()=>dialog.remove(),{once:true});
   document.body.append(dialog);dialog.showModal();void refresh();
@@ -725,7 +725,7 @@ function settingsView() {
     const l=el('label',null,'check-row'), c=el('input');c.type='checkbox';c.checked=checked;c.onchange=()=>change(c.checked);
     return add(l,c,document.createTextNode(label));
   };
-  if(state.settingsTab==='Allmänt') add(card,el('p','Codex Status DEV använder ett separat datalager. Verkliga profiler och projekt är skrivskyddade.','hint'),
+  if(state.settingsTab==='Allmänt') add(card,el('p','Tenki DEV använder ett separat datalager. Verkliga profiler och projekt är skrivskyddade.','hint'),
     line('Uppdatering','Automatisk var 30:e sekund'),line('Git-inventering','Varannan minut i bakgrunden'));
   if(state.settingsTab==='Allmänt' && !location.hostname.endsWith('.ts.net'))
     card.append(btn('Parkoppla mobil och hantera enheter',mobilePairingDialog));

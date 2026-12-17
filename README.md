@@ -1,4 +1,6 @@
-# codex-status
+# Tenki
+
+Tenki är utvecklingsplattformens produktnamn. De tekniska namnen och sökvägarna `codex-status` behålls för kompatibilitet. Se [startguiden](docs/tenki-start.md) och [överlämningen](docs/tenki-development-handoff.md).
 
 Machine-local account status, switching, quota observation, and conservative
 continuation controls for Codex Desktop on Linux. This repository contains code,
@@ -233,7 +235,7 @@ Stop the server with Ctrl+C, then remove the temporary directory when you no
 longer need it.
 
 After a future deliberate `./install.sh --update`, the installer will place a
-`Codex Status Center` desktop entry and an optional `codex-center.service`
+`Tenki Center` desktop entry and an optional `codex-center.service`
 template. The unit is installed disabled and stopped. Opening the desktop entry
 starts the background service and a browser app window; closing the window leaves
 the service running. No installation or service activation has been performed
@@ -265,9 +267,9 @@ to add an account through the Codex login flow, `R` to refresh quotas, and
 `INSTANCES` list, then the target account's number in `ACCOUNTS`. Press `O` to
 open or focus the selected instance, or `Esc` to cancel the selection.
 
-To add **Codex Status** to the current user's Start Menu, run
+To add **Tenki** to the current user's Start Menu, run
 `powershell -NoProfile -ExecutionPolicy Bypass -File .\windows\Install-CodexStatusShortcut.ps1`.
-Then press Win and search for `Codex Status`. Rerun the installer if this
+Then press Win and search for `Tenki`. Rerun the installer if this
 checkout is moved to another folder.
 
 The Codex App must be restarted after a successful account switch for the new

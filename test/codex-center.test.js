@@ -198,7 +198,7 @@ test('local HTTP server serves the UI, enforces origin and token checks, and sup
   const bootstrap = await fetch(`${address}api/bootstrap`).then(value => value.json());
   assert.equal(bootstrap.readOnly, true);
   const html = await fetch(address).then(value => value.text());
-  assert.match(html, /Codex Status/);
+  assert.match(html, /Tenki/);
   const overview = await fetch(`${address}api/overview`).then(value => value.json());
   assert.equal(overview.generatedAt, '2026-01-01T00:00:00.000Z');
   const forbiddenOrigin = await fetch(`${address}api/bootstrap`, { headers: { Origin: 'https://example.invalid' } });

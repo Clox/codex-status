@@ -1,5 +1,5 @@
 [Unit]
-Description=Codex Status DEV private mobile gateway
+Description=Tenki DEV private mobile gateway
 After=network-online.target
 
 [Service]

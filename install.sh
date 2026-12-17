@@ -68,7 +68,7 @@ if [[ $mode == --verify || $mode == --update ]]; then
     fi
   done < <(payload_files)
   center_desktop="$applications_dir/codex-status-center.desktop"
-  center_desktop_expected=$(printf '[Desktop Entry]\nType=Application\nName=Codex Status Center\nComment=Gemensam lokal översikt för Codex och worktrees\nExec=%s\nTerminal=false\nCategories=Development;Utility;\n' \
+  center_desktop_expected=$(printf '[Desktop Entry]\nType=Application\nName=Tenki Center\nComment=Gemensam lokal översikt för Codex och worktrees\nExec=%s\nTerminal=false\nCategories=Development;Utility;\n' \
     "$local_bin/codex-center-open")
   if [[ ! -f $center_desktop ]] || [[ $(<"$center_desktop") != "$center_desktop_expected" ]]; then
     changed=$((changed + 1))
@@ -452,7 +452,7 @@ center_desktop="$applications_dir/codex-status-center.desktop"
 {
   printf '[Desktop Entry]\n'
   printf 'Type=Application\n'
-  printf 'Name=Codex Status Center\n'
+  printf 'Name=Tenki Center\n'
   printf 'Comment=Gemensam lokal översikt för Codex och worktrees\n'
   printf 'Exec=%s\n' "$local_bin/codex-center-open"
   printf 'Terminal=false\n'

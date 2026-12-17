@@ -49,7 +49,7 @@ async function main() {
   };
   const discoverProjects = () => operations.action({ type: 'refresh' });
   const service = createCenterServer({ port: 8767, sourceReadOnly: true, loc, storePath, discoverProjects, snapshotReader, operations });
-  console.log(`Codex Status DEV: ${await service.listen()}`);
+  console.log(`Tenki DEV: ${await service.listen()}`);
   const close = async () => { operations.close(); await service.close(); process.exit(0); };
   process.once('SIGINT', close);
   process.once('SIGTERM', close);
