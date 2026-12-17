@@ -12,6 +12,7 @@ const messages = Object.freeze({
 const PREF = 'codex-status-browser-notifications-v1', SEEN = PREF + '-seen';
 export function notificationRoute(target = {}) {
   const params = new URLSearchParams();
+  if (target.releaseId) return '#client?' + new URLSearchParams({release:target.releaseId});
   if (target.accountId && target.threadId) {
     params.set('account',target.accountId); params.set('thread',target.threadId);
     return '#client?' + params;

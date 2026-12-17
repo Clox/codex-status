@@ -55,10 +55,13 @@ const manager = new ClientManager({root:client,storePath:store,serverFactory:()=
 fs.writeFileSync(path.join(client,'token'),'test-token',{mode:0o600});
 const bridge = http.createServer(async (req,res)=>{
   let body=''; for await (const chunk of req) body+=chunk;
-  try { const result=await manager.dispatch(JSON.parse(body)); res.writeHead(200); res.end(JSON.stringify(result)); }
+  try { const request=JSON.parse(body);
+    if (request.action==='overview' && overviewDelay) await sleep(overviewDelay);
+    const result=await manager.dispatch(request); res.writeHead(200); res.end(JSON.stringify(result)); }
   catch(e) { res.writeHead(400); res.end(JSON.stringify({error:e.message})); }
 });
-let service, chrome, ws, gateway, tls, pairingAdmin, networkUnavailable=false, projectPinned=false;
+let service, chrome, ws, gateway, tls, pairingAdmin, networkUnavailable=false, projectPinned=false, overviewDelay=0;
+const governanceTasks=[];
 const {MobilePairing,listenPairingAdmin}=require('../lib/codex-mobile-pairing');
 const pairing=new MobilePairing({root:path.join(root,'mobile'),origin:'https://test.ts.net'});
 const sleep = ms => new Promise(r=>setTimeout(r,ms));
@@ -70,8 +73,15 @@ async function main() {
   await new Promise(r=>bridge.listen(path.join(client,'client.sock'),r));
   service=createCenterServer({port:0,sourceReadOnly:true,storePath:store,
     snapshotReader:()=>({generatedAt:new Date().toISOString()}),
-    operations:{view:()=>({generatedAt:new Date().toISOString(),projects:[{id:'test',name:'Test',pinned:projectPinned,counts:{threads:0,running:0,worktrees:0,activeTasks:0,attention:0}}],tasks:[{id:'review-test',projectId:'test',title:'Granska prov',status:'review'}],worktrees:[],preferences:{},inventory:{errors:[]}}),
-      action:body=>{assert.equal(body.type,'pin-project'); projectPinned=body.enabled; return {preferences:{pinnedProjects:projectPinned?['test']:[]}};},tray:()=>({})}});
+    operations:{view:()=>({generatedAt:new Date().toISOString(),projects:[{id:'test',name:'Test',pinned:projectPinned,counts:{threads:0,running:0,worktrees:0,activeTasks:0,attention:0}}],tasks:[{id:'review-test',projectId:'test',title:'Granska prov',status:'review'}],threads:[],worktrees:[],reservations:[],preferences:{},inventory:{errors:[]},
+      governance:{test:{tasks:governanceTasks,readyQueue:governanceTasks.map(t=>t.id),counts:{ready:governanceTasks.length},reviews:[],tests:[],integrations:[],deployments:[],releasePlans:[],reservations:[],handoffs:[]}}}),
+      action:body=>{
+        if(body.type==='governance-task-create') {
+          const task={id:'synthetic-task',title:body.title,status:'ready',priority:body.priority,revision:0,blockers:[],ready:true};
+          governanceTasks.push(task); return task;
+        }
+        assert.equal(body.type,'pin-project'); projectPinned=body.enabled; return {preferences:{pinnedProjects:projectPinned?['test']:[]}};
+      },tray:()=>({})}});
   let url=await service.listen();
   if (process.env.MOBILE_GATEWAY) {
     const {createMobileGateway}=require('../lib/codex-mobile-gateway');
@@ -220,6 +230,15 @@ async function main() {
     itemId:'agent-synthetic',delta:'Jag granskar projektet.'}});
   await wait("document.querySelector('.client-history')?.textContent.includes('Jag granskar projektet.')");
   await screenshot(process.env.MOBILE ? 'conversation-mobile' : 'conversation-desktop');
+  app.emit('notification',{method:'item/started',params:{threadId:thread,turnId:turn,
+    item:{id:'terminal-synthetic',type:'commandExecution',command:'npm test',status:'inProgress'}}});
+  app.emit('notification',{method:'item/completed',params:{threadId:thread,turnId:turn,
+    item:{id:'terminal-synthetic',type:'commandExecution',command:'npm test',status:'completed',exitCode:0,
+      aggregatedOutput:'Test suite\n  12 passed\n'}}});
+  await wait("!!document.querySelector('.client-activity')");
+  await evaluate("document.querySelector('.client-activity').open=true");
+  await wait("document.querySelector('.client-terminal-output')?.textContent.includes('12 passed')");
+  await screenshot(process.env.MOBILE ? 'terminal-mobile' : 'terminal-desktop');
   await evaluate("[...document.querySelectorAll('.client-toolbar button')].find(b=>b.textContent==='Sök').click()");
   await evaluate("document.querySelector('.client-history-search input').value='granskar'; document.querySelector('.client-history-search input').dispatchEvent(new Event('input'))");
   assert.equal(await evaluate("document.querySelector('.client-history-search small').textContent"),'1 träffar');
@@ -282,12 +301,14 @@ async function main() {
   await evaluate("document.querySelector('.client-composer textarea').value='Beständigt utkast'; document.querySelector('.client-composer textarea').dispatchEvent(new Event('input'))");
   await cdp('Page.reload');
   await wait("document.querySelector('.client-composer textarea')?.value==='Beständigt utkast'");
-  await evaluate("[...document.querySelectorAll('.client-shared-draft button')].find(b=>b.textContent==='Spara text').click()");
   const fields={accountId:account.id,threadId:thread};
-  for(let i=0;i<50&&(await manager.dispatch({action:'draft/read',...fields})).text!=='Beständigt utkast';i++) await sleep(100);
-  assert.equal((await manager.dispatch({action:'draft/read',...fields})).text,'Beständigt utkast');
-  await evaluate("document.querySelector('.client-composer textarea').value=''; document.querySelector('.client-composer textarea').dispatchEvent(new Event('input')); [...document.querySelectorAll('.client-shared-draft button')].find(b=>b.textContent==='Hämta text').click()");
-  await wait("document.querySelector('.client-composer textarea')?.value==='Beständigt utkast'");
+  const scope={...fields};
+  for(let i=0;i<50&&(await manager.dispatch({action:'composer/read',scope})).text!=='Beständigt utkast';i++) await sleep(100);
+  const draft=await manager.dispatch({action:'composer/read',scope});
+  assert.equal(draft.text,'Beständigt utkast');
+  await manager.dispatch({action:'composer/write',scope,revision:draft.revision,text:'Utkast från annan enhet',images:[],files:[]});
+  await evaluate("window.dispatchEvent(new Event('focus'))");
+  await wait("document.querySelector('.client-composer textarea')?.value==='Utkast från annan enhet'");
   await wait("!!document.querySelector('.client-controls select[aria-label=\"Arbetsläge\"] option[value=plan]')");
   await evaluate("document.querySelector('.client-controls select[aria-label=\"Arbetsläge\"]').value='plan'; document.querySelector('.client-composer textarea').value='Planera'; document.querySelector('.client-composer').requestSubmit()");
   for(let i=0;i<100&&!manager.turns.has(thread);i++) await sleep(100);
@@ -312,6 +333,30 @@ async function main() {
   await wait("!!document.querySelector('.client-inbox-preview summary')");
   await evaluate("document.querySelector('.client-inbox-preview summary').click(); [...document.querySelectorAll('.client-inbox button')].find(b=>b.textContent.includes('Granska prov')).click()");
   await wait("!!document.querySelector('dialog[open]')?.textContent.includes('Granska prov')");
+  if (!process.env.MOBILE_GATEWAY) {
+    await evaluate("[...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent==='Stäng').click(); location.hash='projects?item=test'");
+    await wait("!!document.querySelector('#drawer')?.textContent.includes('Öppna projektarbetsyta')");
+    await evaluate("[...document.querySelectorAll('#drawer button')].find(b=>b.textContent==='Öppna projektarbetsyta').click()");
+    await wait("!!document.querySelector('.governance-drawer')");
+    await screenshot('project-workspace');
+    await evaluate("[...document.querySelectorAll('.governance-drawer button')].find(b=>b.textContent==='Ny uppgift').click()");
+    await wait("!!document.querySelector('dialog.form-dialog[open]')");
+    await evaluate("document.querySelector('dialog.form-dialog input').value='Planera prov'; document.querySelector('dialog.form-dialog form').requestSubmit()");
+    await wait("!!document.querySelector('.gov-task')?.textContent.includes('Planera prov')");
+    assert.equal(governanceTasks.length,1);
+    await screenshot('project-workspace-task');
+  }
+  // An old mount must not navigate after its delayed overview returns.
+  await evaluate("document.querySelector('dialog[open]')?.close(); location.hash='projects'");
+  await wait("location.hash==='#projects' && !!document.querySelector('#page table')");
+  overviewDelay=900;
+  await evaluate("location.hash='client'");
+  await wait("!!document.querySelector('.client-host .client-layout')");
+  await evaluate("location.hash='projects'");
+  await wait("location.hash==='#projects'");
+  await sleep(1300);
+  assert.equal(await evaluate("location.hash"),'#projects');
+  overviewDelay=0;
   assert.deepEqual(errors,[]);
   console.log(JSON.stringify({gui:true,mobile:!!process.env.MOBILE,gateway:!!process.env.MOBILE_GATEWAY,synthetic:true,history:true,pairing:true,questionAnswer:true,declinedApproval:true,steering:true,interruption:true,draftAfterReload:true,sharedDraft:true}));
 }

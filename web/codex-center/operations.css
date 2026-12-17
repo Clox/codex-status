@@ -72,3 +72,33 @@ body.ops { font-size: 15px; }
 .ops .detail-line > span:first-child { color: var(--muted); font-size: 13px; }
 .ops .card .detail-line:last-child { border-bottom: 0; }
 .ops .check-row { font-size: 14px; margin: 8px 0; }
+
+/* Control center and project workspace */
+.ops:not(.conversation-workspace) .main {max-width:1600px;width:100%;margin-inline:auto}
+.ops:not(.conversation-workspace) .topbar {padding-bottom:15px;border-bottom:1px solid var(--line)}
+.ops:not(.conversation-workspace) .card {background:#181e25;border-color:#303943;box-shadow:none}
+.ops:not(.conversation-workspace) .metric-value,.ops .stat strong {font-variant-numeric:tabular-nums}
+.ops .table-wrap {border-radius:12px}
+.ops tbody tr:hover {background:#78e1c008}
+.ops .button.primary {background:var(--teal);color:#09241c}
+.ops dialog {border-color:#37434f;box-shadow:0 18px 65px #0008}
+.ops dialog .dialog-head {align-items:center}
+.ops dialog .dialog-head h2 {letter-spacing:-.025em}
+.ops dialog.governance-drawer {
+  width:min(950px,96vw);padding:clamp(15px,2.4vw,32px);border-radius:16px 0 0 16px;
+}
+.gov-metrics {display:grid;grid-template-columns:repeat(auto-fit,minmax(95px,1fr));gap:7px;margin:15px 0}
+.gov-metric {display:grid;gap:2px;background:#202933;padding:10px;border-radius:10px}
+.gov-metric strong {font-size:24px;color:var(--teal);font-variant-numeric:tabular-nums}
+.gov-metric span,.gov-task small,.gov-record span {color:var(--muted);font-size:12px}
+.gov-actions {margin:12px 0}
+.gov-section {border-top:1px solid var(--line);padding:16px 0}
+.gov-section h3 {font-size:16px;margin:0 0 10px}
+.gov-list {display:grid;gap:8px}
+.gov-task {background:#1b222b;border:1px solid var(--line);border-radius:10px;padding:12px}
+.gov-task-head,.gov-record {display:flex;align-items:center;justify-content:space-between;gap:8px;overflow-wrap:anywhere}
+.gov-task p {font-size:14px;line-height:1.5;margin:7px 0;white-space:pre-wrap}
+.gov-task .actions {margin-top:8px}
+.gov-record {border-bottom:1px solid var(--line);padding:7px 0}
+.ops .field {gap:6px}
+.ops .form-dialog select[multiple] {min-height:95px}

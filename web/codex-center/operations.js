@@ -121,6 +121,9 @@ function openDetail(type,id,instance) {
     add(controls,btn(item.pinned?'Lossa tråd':'Fäst tråd',async()=>{await action({type:'pin-thread',id:item.instanceId+':'+item.id,enabled:!item.pinned});openDetail(type,id,instance);}),
       btn('Öppna i Desktop',()=>{}));
     controls.lastChild.disabled=true; controls.lastChild.title='Profilroutningen är ännu inte verifierad.';
+    controls.append(btn('Läs historik i klienten',()=>{
+      closeDrawer(); location.hash='client?'+new URLSearchParams({legacy:item.id,instance:item.instanceId});
+    }));
     controls.append(btn('Förbered ny konversation',()=>{
       const dialog=el('dialog',null,'form-dialog'), form=el('form');
       const heading=add(el('div',null,'dialog-head'),el('h2','Överlämna äldre tråd'),btn('Stäng',()=>dialog.close()));
@@ -154,6 +157,7 @@ function openDetail(type,id,instance) {
       line('Aktiva uppgifter',item.counts.activeTasks),line('DEV',item.developmentBranch),line('PROD',item.productionBranch),
       line('Quire',item.quireAdapter==='disabled'?'Frånkopplad':item.quireAdapter));
     const a=el('div',null,'actions');
+    a.append(btn('Öppna projektarbetsyta',()=>showGovernance(id),'button primary'));
     for(const [p,label] of [['threads','Trådar'],['worktrees','Worktrees'],['tasks','Uppgifter']]) a.append(btn(label,()=>{closeDrawer();goto(p,{project:id});}));
     add(a,btn(item.pinned?'Lossa projekt':'Fäst projekt',async()=>{await action({type:'pin-project',id,enabled:!item.pinned});openDetail(type,id);}),
       btn(item.hidden?'Visa projekt':'Arkivera i listan',async()=>{await action({type:'hide-project',id,enabled:!item.hidden});openDetail(type,id);}),
@@ -208,6 +212,134 @@ function formDialog(title, fields, submit) {
   form.onsubmit=async e=>{e.preventDefault();submitButton.disabled=true;try{await submit(Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value])));d.close();notice('Sparat i DEV.');}catch{}finally{submitButton.disabled=false;}};
   document.body.append(d);d.addEventListener('close',()=>d.remove());d.showModal();
 }
+function governanceForm(title, fields, submit, after) {
+  const d=el('dialog',null,'form-dialog'), form=el('form');
+  d.append(add(el('div',null,'dialog-head'),el('h2',title),btn('Stäng',()=>d.close())),form);
+  const inputs={};
+  for (const f of fields) {
+    const wrap=el('label',null,'field'); wrap.append(el('span',f.label));
+    const input=el(f.options?'select':f.multiline?'textarea':'input');
+    if (f.multi) {input.multiple=true;input.size=Math.min(8,Math.max(3,f.options.length));}
+    if (f.options) for (const [value,label] of f.options) {
+      const o=el('option',label);o.value=value;o.selected=f.multi?(f.value||[]).includes(value):value===f.value;input.append(o);
+    }
+    else if (f.value!=null) input.value=f.value;
+    if (f.required) input.required=true;
+    if (f.max) input.maxLength=f.max;
+    if (f.disabled) input.disabled=true;
+    inputs[f.name]={input,multi:f.multi,disabled:f.disabled};
+    wrap.append(input); form.append(wrap);
+  }
+  const save=el('button','Fortsätt','button primary');save.type='submit';form.append(save);
+  form.onsubmit=async e=>{
+    e.preventDefault();save.disabled=true;
+    const values={};
+    for (const [key,{input,multi,disabled}] of Object.entries(inputs)) {
+      if (!disabled) values[key]=multi?[...input.selectedOptions].map(o=>o.value):input.value;
+    }
+    try {await submit(values);d.close();after?.();}
+    catch {} finally {save.disabled=false;}
+  };
+  document.body.append(d);d.onclose=()=>d.remove();d.showModal();
+}
+function showGovernance(projectId) {
+  const p=project(projectId), g=state.ops?.governance?.[projectId];
+  if (!p || !g) {notice('Projektstyrningen är inte tillgänglig.',true);return;}
+  const d=drawer('Projektarbetsyta · '+p.name); d.classList.add('governance-drawer');
+  const again=()=>showGovernance(projectId);
+  const perform=async body=>{await action(body);};
+  const form=(title,fields,body)=>governanceForm(title,fields,v=>perform({...body,...v}),again);
+  const choices=g.tasks.map(t=>[t.id,t.title]);
+  const taskField={name:'taskId',label:'Uppgift',options:[['','Ingen'],...choices]};
+  const revision={name:'revision',label:'Git-revision',required:true};
+  const priority={name:'priority',label:'Prioritet',options:[['low','Låg'],['normal','Normal'],['high','Hög'],['urgent','Brådskande']],value:'normal'};
+  const taskForm=t=>{
+    const fields=[{name:'title',label:'Titel',required:true,value:t?.title,max:160},
+      {name:'description',label:'Beskrivning',multiline:true,value:t?.description,max:4000},
+      {...priority,value:t?.priority||'normal'},
+      {name:'dependsOn',label:'Beroenden',multi:true,options:choices.filter(([id])=>id!==t?.id),
+        value:t?.dependsOn||[],disabled:!!t&&['in-progress','review'].includes(t.status)}];
+    form(t?'Redigera uppgift':'Ny utvecklingsuppgift',fields,t?
+      {type:'governance-task-update',id:t.id,revision:t.revision}:
+      {type:'governance-task-create',projectId});
+  };
+  const changeStatus=t=>form('Ändra status · '+t.title,[
+    {name:'status',label:'Status',options:[['ready','Redo'],['blocked','Blockerad'],['review','För granskning'],['done','Färdig'],['cancelled','Avbruten']],value:t.status},
+    {name:'reason',label:'Kommentar'},
+    {name:'confirmation',label:'Vid färdigställande, skriv DONE '+t.id+' och vid avbrott CANCEL '+t.id}
+  ],{type:'governance-task-status',id:t.id,revision:t.revision});
+  const metrics=el('div',null,'gov-metrics');
+  for (const [key,label] of [['ready','Redo'],['blocked','Blockerade'],['inProgress','Pågår'],['review','Granskning'],['done','Färdiga']]) {
+    const m=el('div',null,'gov-metric');m.append(el('strong',g.counts?.[key]||0),el('span',label));metrics.append(m);
+  }
+  d.append(metrics);
+  const tools=el('div',null,'actions gov-actions');
+  tools.append(btn('Ny uppgift',()=>taskForm(), 'button primary'),
+    btn('Registrera testresultat',()=>form('Registrera manuellt testresultat',[taskField,revision,
+      {name:'commandLabel',label:'Test eller kommando (körs inte)',required:true,max:300},
+      {name:'result',label:'Resultat',options:[['passed','Godkänt'],['failed','Underkänt'],['unknown','Okänt']]},
+      {name:'summary',label:'Sammanfattning',multiline:true,max:500}],{type:'governance-test',projectId})),
+    btn('Verifiera integration',()=>form('Kontrollera Git-ancestry',[revision,
+      {name:'targetBranch',label:'Målgren',required:true,value:p.developmentBranch}],{type:'governance-verify-integration',projectId})),
+    btn('Registrera driftsättning',()=>form('Registrera manuellt driftsättningsresultat',[
+      {name:'environment',label:'Miljö',required:true},{...revision,required:false},
+      {name:'state',label:'Status',options:[['prepared','Förberedd'],['deployed','Driftsatt'],['failed','Misslyckad'],['unknown','Okänd']]},
+      {name:'note',label:'Kommentar'}],{type:'governance-deployment',projectId})));
+  d.append(tools);
+  const section=(title,content)=>{const s=el('section',null,'gov-section');s.append(el('h3',title),content);d.append(s);};
+  const taskList=el('div',null,'gov-list');
+  const order=new Map(g.readyQueue.map((id,i)=>[id,i]));
+  for (const t of [...g.tasks].sort((a,b)=>(order.get(a.id)??1e6)-(order.get(b.id)??1e6))) {
+    const card=el('article',null,'gov-task');
+    card.append(add(el('div',null,'gov-task-head'),el('strong',t.title),pill(t.status)));
+    card.append(el('small',[t.priority,t.ready?'Klar att tilldelas':'',...(t.blockers||[]).map(b=>'Väntar på '+b.title)].filter(Boolean).join(' · ')));
+    if (t.description) card.append(el('p',t.description));
+    const controls=el('div',null,'actions');
+    if (!['done','cancelled'].includes(t.status)) controls.append(btn('Redigera',()=>taskForm(t)),btn('Ändra status',()=>changeStatus(t)));
+    controls.append(btn('Överlämna',()=>form('Strukturerad överlämning',[
+      {name:'summary',label:'Lägesbeskrivning',multiline:true,required:true,max:500},
+      {name:'nextSteps',label:'Nästa steg',multiline:true,required:true,max:500},
+      {name:'threadId',label:'Avsändartråd',options:[['','Ingen'],...(t.codexThreadIds||[]).map(id=>[id,id])]}
+    ],{type:'governance-handoff',projectId,taskId:t.id})));
+    if (t.worktreeId) controls.append(btn('Arbetskopia',()=>openDetail('worktrees',t.worktreeId)));
+    card.append(controls);taskList.append(card);
+  }
+  if (!g.tasks.length) taskList.append(el('p','Inga uppgifter ännu. Skapa en för att börja planera arbetet.'));
+  section('Uppgifter och arbetskö',taskList);
+  const handoffs=el('div',null,'gov-list');
+  for (const h of g.handoffs) {
+    const row=el('article',null,'gov-task');
+    row.append(el('strong',h.summary),el('p','Nästa steg · '+h.nextSteps),el('small',h.status||'Överlämning'));
+    if (h.status==='pending') row.append(btn('Bekräfta mottagare',()=>form('Bekräfta överlämning',[
+      {name:'recipientThreadId',label:'Mottagartråd',required:true}
+    ],{type:'governance-handoff-accept',id:h.id})));
+    handoffs.append(row);
+  }
+  if (!g.handoffs.length) handoffs.append(el('p','Inga överlämningar registrerade.'));
+  section('Överlämningar',handoffs);
+  const evidence=el('div',null,'gov-list');
+  for (const [label,records] of [['Granskning',g.reviews],['Test',g.tests],['Integration',g.integrations],
+    ['Driftsättning',g.deployments],['Releaseplan',g.releasePlans],['Reservation',g.reservations]]) {
+    for (const r of records || []) {
+      const row=el('div',null,'gov-record');
+      row.append(el('strong',label),el('span',[r.commandLabel,r.targetBranch,r.environment,r.revision,r.result||r.state||r.status,r.source].filter(Boolean).join(' · ')));
+      evidence.append(row);
+    }
+  }
+  if (!evidence.childNodes.length) evidence.append(el('p','Inga bevis eller releasemanifest registrerade.'));
+  section('Granskning och leverans',evidence);
+  d.append(btn('Kontrollera release',()=>governanceForm('Kontrollera release',[
+    revision,{name:'targetBranch',label:'Målgren (valfritt)',value:p.developmentBranch},
+    {name:'taskIds',label:'Uppgifter',options:choices,multi:true,required:true}
+  ],async values=>{
+    const check=await action({type:'governance-release-check',projectId,...values});
+    const message=[...(check.blockers||[]),...(check.warnings||[])].join('\n');
+    if (check.blockers?.length) {notice('Release blockerad: '+message,true);return;}
+    if (confirm('Förbered endast ett manifest?\n'+message))
+      await action({type:'governance-release-prepare',projectId,...values});
+  },again)));
+}
+
 const projectOptions = () => state.ops.projects.map(p=>[p.id,p.name]);
 function projectForm(p) {
   if(p) return formDialog('Projektregler',[{name:'developmentBranch',label:'Kanonisk utvecklingsgren',value:p.developmentBranch},

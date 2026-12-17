@@ -27,6 +27,7 @@ test('reset establishes a fresh baseline and routes encode IDs',async ()=>{
   n.resetSeen(s);
   assert.deepEqual(n.claimNotifications([event],prefs,s),[]);
   assert.equal(n.notificationRoute({taskId:'a&b'}),'#tasks?item=a%26b');
+  assert.equal(n.notificationRoute({releaseId:'release.a&b'}),'#client?release=release.a%26b');
   assert.equal(n.notificationRoute({accountId:'a',threadId:'t&x'}),'#client?account=a&thread=t%26x');
 });
 test('inbox classifies requests, outcomes and quota without exposing titles to notification payloads',()=>{
