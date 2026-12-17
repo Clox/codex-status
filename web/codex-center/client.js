@@ -1176,9 +1176,9 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     if (new URLSearchParams(location.hash.split('?')[1] || '').get('handoff') === 'legacy') {
       try {
         legacyHandoff = JSON.parse(localStorage.getItem('codex-legacy-handoff') || 'null');
-        if (legacyHandoff && (!prompt.value || confirm('Ersätt det lokala utkastet med överlämningen?'))) prompt.value = legacyHandoff.summary;
       } catch {}
     }
+    let pendingHandoff=handoff || legacyHandoff;
     const attachments = { images:[], files:[] }, previews = el('div', null, 'client-previews');
     const newValue=()=>({text:prompt.value,images:[...attachments.images],files:[...attachments.files]});
     const localKey=scope=>'new:'+(scope.projectId || '');
@@ -1203,6 +1203,12 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       if (generation!==newLoad || !form.isConnected) return;
       if (!imageDrafts.has(key) && saved) {
         attachments.images=[...(saved.images||[])]; attachments.files=[...(saved.files||[])]; drawAttachments();
+      }
+      if (pendingHandoff) {
+        const incoming=pendingHandoff; pendingHandoff=null;
+        if (!prompt.value || confirm('Ersätt det lokala utkastet med överlämningen?')) {
+          prompt.value=incoming.summary || ''; grow(); saveNew();
+        }
       }
       syncScope=scope;
       newBar.insertBefore(syncIndicator,newBar.lastChild);
@@ -1264,11 +1270,6 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     options.addEventListener('change', updateOptions);
     const controls = el('div', null, 'client-new-controls');
     controls.append(labeled('Projekt', project), labeled('Konto', account));
-    if (handoff) {
-      if (!prompt.value || confirm('Ersätt det lokala utkastet med överlämningen?')) {
-        prompt.value = handoff.summary; prompt.oninput();
-      }
-    }
     const handoffPanel = el('details', null, 'client-new-options');
     handoffPanel.append(el('summary', 'Sparade överlämningar'));
     let handoffLoaded = false;
@@ -1283,8 +1284,10 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
           if (!choice.value) return;
           const h = await rpc('handoff/read', { id:choice.value });
           if (prompt.value && !confirm('Ersätt det aktuella utkastet med överlämningen?')) return;
+          if (has(project, h.projectId) && project.value!==h.projectId) {
+            project.value = h.projectId; await bindNew(); await applyDefaults();
+          }
           prompt.value = h.summary; prompt.oninput();
-          if (has(project, h.projectId)) { project.value = h.projectId; await applyDefaults(); }
           handoffPanel.open = false; prompt.focus();
         }));
         const remove = button('Ta bort', () => call(async () => {

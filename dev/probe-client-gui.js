@@ -346,6 +346,14 @@ async function main() {
     assert.equal(governanceTasks.length,1);
     await screenshot('project-workspace-task');
   }
+  // Reviewed handoffs must survive initialization of the new composer.
+  await evaluate("document.querySelector('dialog[open]')?.close(); location.hash="+JSON.stringify(
+    '#client?'+new URLSearchParams({account:account.id,thread})));
+  await wait("!!document.querySelector('.client-composer:not([hidden])')");
+  await evaluate("[...document.querySelectorAll('.client-thread-actions button')].find(b=>b.textContent==='Förbered överlämning').click()");
+  await wait("[...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent==='Spara överlämning'&&!b.disabled)");
+  await evaluate("document.querySelector('dialog[open] textarea').value='Granskad överlämning'; [...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent==='Spara överlämning').click()");
+  await wait("document.querySelector('.client-new textarea')?.value==='Granskad överlämning'");
   // An old mount must not navigate after its delayed overview returns.
   await evaluate("document.querySelector('dialog[open]')?.close(); location.hash='projects'");
   await wait("location.hash==='#projects' && !!document.querySelector('#page table')");
