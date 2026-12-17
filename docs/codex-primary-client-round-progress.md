@@ -88,6 +88,20 @@ utelämnas ur översiktsanrop. Vid processförlust är gamla begäranden ogiltig
 Aktivering använder underhållslås och separat arbetare. Återställningsvägen
 via CLI finns kvar. Inga produktionsåtgärder eller aktiva versionsbyten gjordes.
 
+## Förberedd DEV-kandidat
+
+- Kandidat `release.jxJagl` förbereddes från commit
+  `d8bcaacb6577212b5ff95c54be36a40e8403710c` på grenen
+  `codex/primary-development-client`.
+- SHA-256 för releaseinnehållet är
+  `3b9036cc1a10d37d7d0916af2c768f4ffd20bbd5fc3cbe0227a5f7359787979b`.
+  Syntaxkontroll och verifiering av innehållet passerade.
+- `current`, `previous` och `staged` var oförändrade efter förberedelsen.
+  Aktiv version var `release.xC2tcA` och återställningsversionen
+  `release.OVnMGtvU`. Ingen tjänst startades om.
+- Detta kvitto läggs till efter förberedelsen. Den efterföljande committen
+  ändrar endast dokumentationen och ingår därför inte i kandidaten.
+
 ## Bedömning
 
 Klienten är redo för en avgränsad primär pilot för nya Codex-trådar med
