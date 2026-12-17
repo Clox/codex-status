@@ -41,7 +41,7 @@ export CODEX_AUTO_SPINNER_PLACEHOLDER=1
 export CODEX_QUOTA_TRANSITION_STATE CODEX_QUOTA_TRANSITION_BIN
 USAGE_REFRESH_LOG=${USAGE_REFRESH_LOG:-"${XDG_CACHE_HOME:-$HOME/.cache}/codex-account-switcher/usage-refresh.log"}
 loaded_script_hash=$(sha256sum "$0" | awk '{ print $1 }')
-printf '\033]0;Codex-kontostatus\007'
+printf '\033]0;Tenki\007'
 
 status_runtime_dir=${XDG_CACHE_HOME:-"$HOME/.cache"}/codex-account-switcher
 mkdir -p "$status_runtime_dir"
@@ -406,7 +406,7 @@ if [[ -s $status_raw_frame_cache ]]; then
   raw_frame=$(<"$status_raw_frame_cache")
   process_snapshot
 else
-  base_frame=$'Codex-kontostatus\n\nLoading cached account state…'
+  base_frame=$'Tenki\n\nLoading cached account state…'
 fi
 draw_current_frame
 signal_launcher_ready
@@ -707,7 +707,7 @@ while true; do
         if ((!paused_rendering)); then
           draw_current_frame 1
         else
-          notify-send 'Codex-kontostatus' "$copy_feedback" 2>/dev/null || true
+          notify-send 'Tenki' "$copy_feedback" 2>/dev/null || true
         fi
         ;;
       '['|']'|$'\e')

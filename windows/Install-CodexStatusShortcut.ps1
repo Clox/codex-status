@@ -6,7 +6,7 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $launcher = Join-Path $PSScriptRoot 'Start-CodexStatus.ps1'
 $programs = [Environment]::GetFolderPath('Programs')
-$shortcutPath = Join-Path $programs 'Codex Status.lnk'
+$shortcutPath = Join-Path $programs 'Tenki.lnk'
 $powerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
 if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
@@ -22,7 +22,7 @@ $shortcut = $shell.CreateShortcut($shortcutPath)
 $shortcut.TargetPath = $powerShell
 $shortcut.Arguments = '-NoProfile -ExecutionPolicy Bypass -File "{0}"' -f $launcher
 $shortcut.WorkingDirectory = $repoRoot
-$shortcut.Description = 'Open the Codex account and quota status window'
+$shortcut.Description = 'Open the Tenki account and quota status window'
 $shortcut.Save()
 
 Write-Output "Start Menu shortcut created: $shortcutPath"

@@ -157,8 +157,13 @@ node "$operation_lock_helper" release "$account_lock_dir" "$operation_pid" "$acc
 account_lock_generation=''
 node "$operation_lock_helper" release "$assignment_lock_dir" "$operation_pid" "$assignment_lock_generation"
 assignment_lock_generation=''
-if ! CODEX_AUTH_BIN="$CODEX_AUTH_BIN" "$ACCOUNT_SWITCH_CORE" "$CODEX_HOME" "$expected_account_key" --pool; then
-  message='Kontobytet eller dess auth-verifiering misslyckades. Desktop startas inte.'
+if ! switch_result=$(CODEX_AUTH_BIN="$CODEX_AUTH_BIN" "$ACCOUNT_SWITCH_CORE" "$CODEX_HOME" "$expected_account_key" --pool 2>&1); then
+  printf '%s\n' "$switch_result" >&2
+  if [[ $switch_result == *INSTANCE_HOME_UNVERIFIED* ]]; then
+    message='INSTANCE_HOME_UNVERIFIED: En annan Codex-process använder instansens hemkatalog eller kan inte kopplas säkert till appen. Avsluta den separata Codex-terminalsessionen före kontobyte.'
+  else
+    message="Kontobytet misslyckades: ${switch_result//$'\n'/ }. Desktop startas inte."
+  fi
   notify-send 'Codex-kontobyte stoppat' "$message" 2>/dev/null || true
   printf '%s\n' "$message" >&2
   exit 3

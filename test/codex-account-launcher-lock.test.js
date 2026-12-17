@@ -87,3 +87,17 @@ test('manual switch waits for a short live lock instead of dropping the first ke
   assert.equal(exitCode, 0);
   assert.equal(fs.existsSync(f.lock), false);
 });
+
+test('manual switch reports the home conflict instead of hiding it behind auth failure', async t => {
+  const f = fixture(t);
+  fs.writeFileSync(path.join(f.root, 'tools', 'core'),
+    '#!/bin/sh\necho "Account switch failed: INSTANCE_HOME_UNVERIFIED" >&2\nexit 3\n', { mode: 0o755 });
+  const child = spawn(launcher, ['--key', Buffer.from('key-target').toString('base64url')],
+    { env: f.env, stdio: ['ignore', 'pipe', 'pipe'] });
+  let stderr = '';
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  const code = await new Promise(resolve => child.on('close', resolve));
+  assert.equal(code, 3);
+  assert.match(stderr.trim().split('\n').at(-1), /INSTANCE_HOME_UNVERIFIED:.*Codex-terminalsessionen/);
+  assert.equal(fs.existsSync(f.lock), false);
+});

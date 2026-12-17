@@ -1,4 +1,8 @@
-# codex-status
+# Tenki
+
+Tenki is the project name. Existing `codex-status` paths, commands and
+configuration namespaces are retained for compatibility with installed
+services, profiles and account data.
 
 Machine-local account status, switching, quota observation, and conservative
 continuation controls for Codex Desktop on Linux. This repository contains code,
@@ -212,9 +216,9 @@ to add an account through the Codex login flow, `R` to refresh quotas, and
 `INSTANCES` list, then the target account's number in `ACCOUNTS`. Press `O` to
 open or focus the selected instance, or `Esc` to cancel the selection.
 
-To add **Codex Status** to the current user's Start Menu, run
+To add **Tenki** to the current user's Start Menu, run
 `powershell -NoProfile -ExecutionPolicy Bypass -File .\windows\Install-CodexStatusShortcut.ps1`.
-Then press Win and search for `Codex Status`. Rerun the installer if this
+Then press Win and search for `Tenki`. Rerun the installer if this
 checkout is moved to another folder.
 
 The Codex App must be restarted after a successful account switch for the new
