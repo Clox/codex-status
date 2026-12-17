@@ -121,6 +121,27 @@ function openDetail(type,id,instance) {
     add(controls,btn(item.pinned?'Lossa tråd':'Fäst tråd',async()=>{await action({type:'pin-thread',id:item.instanceId+':'+item.id,enabled:!item.pinned});openDetail(type,id,instance);}),
       btn('Öppna i Desktop',()=>{}));
     controls.lastChild.disabled=true; controls.lastChild.title='Profilroutningen är ännu inte verifierad.';
+    controls.append(btn('Förbered ny konversation',()=>{
+      const dialog=el('dialog',null,'form-dialog'), form=el('form');
+      const heading=add(el('div',null,'dialog-head'),el('h2','Överlämna äldre tråd'),btn('Stäng',()=>dialog.close()));
+      const summary=el('textarea'); summary.rows=9; summary.maxLength=20000; summary.required=true;
+      summary.setAttribute('aria-label','Granska sammanfattningen');
+      summary.value='Källa: '+(item.title||item.id)+'\nTråd-ID: '+item.id+'\n\nBeskriv arbetet och nästa steg här.';
+      const submit=el('button','Öppna ny konversation','button primary'); submit.type='submit';
+      form.append(el('p','Den äldre trådens historik och kontobehörighet överförs inte. Redigera sammanfattningen innan du fortsätter.'),summary,submit);
+      form.onsubmit=e=>{
+        e.preventDefault();
+        try {
+          if(localStorage.getItem('codex-legacy-handoff') && !confirm('Ersätt den sparade överlämningen på den här enheten?')) return;
+          localStorage.setItem('codex-legacy-handoff',JSON.stringify({summary:summary.value,projectId:item.project?.id||null,source:item.id}));
+        } catch { notice('Överlämningen kunde inte sparas.',true); return; }
+        dialog.close(); closeDrawer();
+        const params=new URLSearchParams({new:'1',handoff:'legacy'});
+        if(item.project?.id) params.set('project',item.project.id);
+        location.hash='client?'+params;
+      };
+      dialog.append(heading,form); document.body.append(dialog); dialog.onclose=()=>dialog.remove(); dialog.showModal();
+    }));
     if(['interrupted','failed','aborted','uncertain'].includes(item.activity.state)) controls.append(btn('Förhandsvisa fortsättning',async()=>{
       const r=await action({type:'preview-resume',id:item.id,instanceId:item.instanceId}); notice(r.reason);
     }));

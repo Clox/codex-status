@@ -20,7 +20,16 @@ function action(label, glyph, fn) {
   const b = node('button', 'project-nav-icon'); b.type = 'button'; b.title = label;
   b.setAttribute('aria-label', label); b.append(icon(glyph)); b.onclick = fn; return b;
 }
-export function threadKey(t) { return t.accountId + ':' + t.threadId; }
+export function threadKey(t) { return t.legacy ? t.instanceId + ':' + t.threadId : t.accountId + ':' + t.threadId; }
+// Older Desktop records remain read-only until their profile ownership is verified.
+export function workspaceThreads(client = [], legacy = []) {
+  const owned = new Set(client.map(t => t.threadId));
+  return [...client, ...legacy.filter(t => !owned.has(t.id)).map(t => ({
+    threadId:t.id, instanceId:t.instanceId, accountId:'legacy:' + t.instanceId,
+    projectId:t.project?.id || '__legacy_unlinked', title:t.title, archived:t.archived,
+    lastActivityAt:t.lastActivityAt, activity:t.activity, legacy:true
+  }))];
+}
 export function createBadgeLookup(overview = {}) {
   const pending = new Map();
   for (const request of overview.pending || []) {
@@ -30,6 +39,13 @@ export function createBadgeLookup(overview = {}) {
   }
   const labels = {'waiting-approval':'Godkännande', 'waiting-input':'Fråga', unknown:'Okänd status', failed:'Fel'};
   return t => {
+    if (t.legacy) {
+      const state = t.activity?.state;
+      const label = {running:'Pågår',failed:'Fel',interrupted:'Avbruten',limited:'Kvotproblem',unknown:'Okänd',uncertain:'Osäker'}[state];
+      const recent = Number.isFinite(t.activity?.observedAtMs) && Date.now() - t.activity.observedAtMs < 48 * 3600000;
+      return {text:label ? 'Äldre · ' + label : 'Äldre',
+        kind:recent && state === 'running' ? 'running' : recent && state === 'failed' ? 'failed' : 'legacy'};
+    }
     const state = overview.status?.[t.threadId];
     if (pending.has(t.threadId)) return { text:pending.get(t.threadId), kind:'attention' };
     if (labels[state]) return { text:labels[state], kind:state === 'failed' ? 'failed' : 'attention' };
@@ -54,7 +70,7 @@ export function buildGroups({projects = [], threads = [], query = '', sort = 're
     const project = projectsById.get(t.projectId);
     if (filter === 'hidden' ? !project?.hidden : project?.hidden && !q) continue;
     const badge = badgeFor(t);
-    if (filter === 'attention' && !badge) continue;
+    if (filter === 'attention' && (!badge || badge.kind === 'legacy')) continue;
     if (q && ![t.title, t.threadId, project?.name].filter(Boolean).join(' ').toLocaleLowerCase('sv-SE').includes(q)) continue;
     if (filter !== 'hidden' && (pinSet.has(threadKey(t)) || pinSet.has(t.threadId))) { pinnedGroup.threads.push(t); continue; }
     if (!groups.has(t.projectId)) groups.set(t.projectId, {id:t.projectId, project:null, threads:[]});
@@ -152,7 +168,7 @@ export function mountProjectNavigation(host, callbacks) {
       toggle.setAttribute('aria-expanded', String(expanded));
       toggle.append(icon(expanded ? 'down' : 'right'));
       if (g.id) toggle.append(icon('folder'));
-      toggle.append(node('span', 'project-nav-name', g.id ? g.project?.name || g.id : 'Fästa konversationer'));
+      toggle.append(node('span', 'project-nav-name', g.id ? g.project?.name || (g.id === '__legacy_unlinked' ? 'Äldre utan projekt' : g.id) : 'Fästa konversationer'));
       const badges = g.threads.map(badgeFor).filter(Boolean);
       if (badges.length) {
         const counts = node('span', 'project-nav-count', String(badges.length));
@@ -190,7 +206,7 @@ export function mountProjectNavigation(host, callbacks) {
         b.onclick = () => callbacks.open(t);
         const isPinned = (args.pinned || []).includes(threadKey(t)) || (args.pinned || []).includes(t.threadId);
         const entries = [[isPinned ? 'Lossa konversation' : 'Fäst konversation', () => callbacks.pinThread(t, !isPinned)],
-          ['Byt namn', () => callbacks.rename(t)], ['Arkivera', () => callbacks.archive(t)]];
+          ...(t.legacy ? [] : [['Byt namn', () => callbacks.rename(t)], ['Arkivera', () => callbacks.archive(t)]])];
         const more = action('Konversationsmeny för ' + title, 'more', e => showMenu(e, entries, more));
         threadRow.oncontextmenu = e => showMenu(e, entries, more);
         threadRow.append(b, more); children.append(threadRow);

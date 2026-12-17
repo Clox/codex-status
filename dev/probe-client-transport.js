@@ -45,6 +45,22 @@ async function main() {
     assert.ok(page.data.length && page.data[0].items.length);
     const newest = await server.request('thread/turns/list', { threadId, itemsView: 'full', sortDirection: 'desc', limit: 30 });
     assert.equal(newest.data[0].id, page.data.at(-1).id);
+    const secondDone = new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error('SECOND_TURN_TIMEOUT')), 30000);
+      const listener = m => {
+        if (m.method === 'turn/completed' && m.params.threadId === threadId) {
+          clearTimeout(timer); server.off('notification', listener); resolve(m.params.turn);
+        }
+      };
+      server.on('notification', listener);
+    });
+    await server.request('turn/start', {threadId, input:[{type:'text',text:'Second synthetic probe'}]});
+    assert.equal((await secondDone).status, 'completed');
+    const firstPage = await server.request('thread/turns/list', {threadId, itemsView:'full', sortDirection:'desc', limit:1});
+    assert.ok(firstPage.nextCursor);
+    const olderPage = await server.request('thread/turns/list', {threadId, itemsView:'full', sortDirection:'desc', limit:1, cursor:firstPage.nextCursor});
+    assert.notEqual(firstPage.data[0].id, olderPage.data[0].id);
+    assert.equal(olderPage.data[0].id, turn.id);
     const fork = await server.request('thread/fork', { threadId, sandbox: 'read-only', approvalPolicy: 'on-request' });
     assert.notEqual(fork.thread.id, threadId);
     server.close();

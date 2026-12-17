@@ -89,3 +89,4 @@
   }
   .workspace-mobile-close:focus-visible { outline:2px solid var(--teal); }
 }
+.project-nav-status.legacy { color:var(--muted) }

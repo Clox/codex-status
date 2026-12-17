@@ -1,5 +1,5 @@
 import { mountWorkspaceLayout } from './workspace-layout.js';
-import { mountProjectNavigation, threadKey } from './project-navigation.mjs';
+import { mountProjectNavigation, threadKey, workspaceThreads } from './project-navigation.mjs';
 import { showReleases as openReleases } from './release-ui.js';
 import { inboxNotifications, observeNotifications, openNotificationSettings } from './browser-notifications.mjs';
 
@@ -731,7 +731,10 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       side.append(inbox, nav, tools);
       const navigation = mountProjectNavigation(nav, {
         create: id => newThread(true, id),
-        open: t => call(() => openThread(t)),
+        open: t => {
+          if (t.legacy) { location.hash = 'threads?' + new URLSearchParams({item:t.threadId,instance:t.instanceId}); return; }
+          void call(() => openThread(t));
+        },
         pinProject: p => call(async () => {
           const result = await request('/api/operations/action', { type:'pin-project', id:p.id, enabled:!p.pinned });
           p.pinned = result.preferences.pinnedProjects.includes(p.id); renderSide();
@@ -769,7 +772,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         preview.append(button(inboxLabels[item.category] + ' · ' + item.title, () => call(() => openInboxTarget(item))));
       inbox.append(preview);
     }
-    navigation.update({ projects:data()?.projects || [], threads:overview?.threads || [],
+    navigation.update({ projects:data()?.projects || [], threads:workspaceThreads(overview?.threads || [], data()?.threads || []),
       pinned:[...pinned, ...(data()?.preferences?.pinnedThreads || [])],
       selectedKey:selected ? threadKey(selected) : '', overview });
     accountDialog?.renderAccounts?.();
@@ -815,9 +818,11 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       const q = search.value.trim().toLocaleLowerCase('sv-SE');
       const matches = commands.map(([title, run]) => ({title, run, kind:'Kommando'}));
       const projects = new Map((data()?.projects || []).map(p => [p.id, p.name]));
-      for (const t of overview?.threads || []) if (!t.archived) {
+      for (const t of workspaceThreads(overview?.threads || [], data()?.threads || [])) if (!t.archived) {
         const project = projects.get(t.projectId) || '';
-        matches.push({title:t.title || t.threadId, kind:project || 'Konversation', run:() => call(() => openThread(t))});
+        matches.push({title:t.title || t.threadId, kind:(project || 'Konversation') + (t.legacy ? ' · Äldre' : ''),
+          run:() => t.legacy ? (location.hash = 'threads?' + new URLSearchParams({item:t.threadId,instance:t.instanceId})) :
+            call(() => openThread(t))});
       }
       list.replaceChildren();
       for (const item of matches.filter(m => (m.title + ' ' + m.kind).toLocaleLowerCase('sv-SE').includes(q)).slice(0, 60)) {
@@ -880,6 +885,13 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     prompt.setAttribute('aria-label', 'Meddelande till Codex');
     const grow = () => { prompt.style.height = 'auto'; prompt.style.height = Math.min(prompt.scrollHeight, 280) + 'px'; };
     try { prompt.value = sessionStorage.getItem('codex-new-draft') || ''; } catch {}
+    let legacyHandoff = null;
+    if (new URLSearchParams(location.hash.split('?')[1] || '').get('handoff') === 'legacy') {
+      try {
+        legacyHandoff = JSON.parse(localStorage.getItem('codex-legacy-handoff') || 'null');
+        if (legacyHandoff && (!prompt.value || confirm('Ersätt det lokala utkastet med överlämningen?'))) prompt.value = legacyHandoff.summary;
+      } catch {}
+    }
     prompt.oninput = () => { grow(); try { sessionStorage.setItem('codex-new-draft', prompt.value); } catch {} };
     const attachments = { images:[], files:[] }, previews = el('div', null, 'client-previews');
     const attachInput = el('input'); attachInput.type = 'file'; attachInput.multiple = true;
@@ -1046,7 +1058,12 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
           if (draftKey(selected) === draftKey(fields)) { input.value = value; saveDraft(); }
           await rpc('send', { ...fields, text:value, images:attachments.images, files:attachments.files, model:modelChoice, effort:effortChoice, mode:modeChoice, requestId:crypto.randomUUID() });
           if (draftKey(selected) === draftKey(fields) && input.value === value) { input.value = ''; saveDraft(); }
-          try { if (sessionStorage.getItem('codex-new-draft') === value) sessionStorage.removeItem('codex-new-draft'); } catch {}
+          try {
+            if (sessionStorage.getItem('codex-new-draft') === value) sessionStorage.removeItem('codex-new-draft');
+            if (legacyHandoff && localStorage.getItem('codex-legacy-handoff') &&
+                JSON.parse(localStorage.getItem('codex-legacy-handoff')).source === legacyHandoff.source)
+              localStorage.removeItem('codex-legacy-handoff');
+          } catch {}
           await refresh().catch(() => {});
         } catch (error) {
           if (started) notice(friendly(error) + ' Kontrollera konversationen före nytt försök.', true);

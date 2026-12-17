@@ -51,3 +51,14 @@ test('large project inventory groups all conversations without losing entries', 
   assert.equal(groups.reduce((sum,g) => sum + g.threads.length,0), 5000);
   assert.equal(groups[0].threads[0].threadId, '4999');
 });
+
+test('older Desktop records stay read-only and do not duplicate owned threads', async () => {
+  const {workspaceThreads,threadKey,threadBadge}=await import('../web/codex-center/project-navigation.mjs');
+  const list=workspaceThreads([{accountId:'a',threadId:'owned'}],[
+    {id:'owned',instanceId:'old'}, {id:'old',instanceId:'desktop',project:{id:'p'},activity:{state:'unknown'}}
+  ]);
+  assert.equal(list.length,2);
+  assert.equal(list[1].legacy,true);
+  assert.equal(threadKey(list[1]),'desktop:old');
+  assert.match(threadBadge(list[1],{}).text,/Äldre/);
+});
