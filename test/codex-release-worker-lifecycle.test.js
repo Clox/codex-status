@@ -192,4 +192,24 @@ socket.on('error', () => { process.exitCode = 1; });
   assert.equal(fs.readFileSync(marker, 'utf8'), 'persisted');
   await clientRequest(storePath, { action: 'maintenance-lock' });
   await clientRequest(storePath, { action: 'maintenance-unlock' });
+
+  // Interrupt after the actual symlink switch but before the new services start.
+  // Recovery must use the recorded original and restart the real isolated daemon.
+  const interruptedId = require('node:crypto').randomUUID();
+  activation.writeRequest(base, {id:interruptedId,state:'activating',originalRelease:first.id,
+    originalPrevious:second.id,originalMobile:false,originalNotifier:false});
+  const switcher = spawn('/bin/bash', [path.join(current(),'bin','codex-release-activate.sh'),base,second.id],
+    {env,stdio:'ignore'});
+  await exitOf(switcher);
+  assert.equal(switcher.exitCode,0);
+  assert.equal(current(),target(second.id));
+  assert.equal(daemon,null);
+  activation.writeRequest(base,{...activation.readRequest(base),state:'recovering'});
+  const recoveryWorker=spawn(process.execPath,[path.join(current(),'bin','codex-release-worker.js'),base,interruptedId,'--recover'],
+    {env,stdio:'ignore'});
+  await exitOf(recoveryWorker);
+  assert.equal(activation.readRequest(base).error,'RELEASE_INTERRUPTION_ROLLED_BACK');
+  assert.equal(current(),target(first.id));
+  assert.ok(daemon && daemon.exitCode===null);
+  assert.equal(fs.readFileSync(marker,'utf8'),'persisted');
 });

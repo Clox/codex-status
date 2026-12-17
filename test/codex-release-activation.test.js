@@ -112,3 +112,16 @@ test('recovery refuses an unexpected previous release without starting services'
   assert.equal(activation.readRequest(base).error,'RELEASE_RECOVERY_REVIEW');
   assert.equal(calls.length,0);
 });
+
+test('a stopped recovery can be retried while a running recovery is protected',t=>{
+  const base=fixture(t), id='12345678-1234-1234-1234-123456789abc', calls=[];
+  activation.writeRequest(base,{id,state:'recovering',originalRelease:'release.previous'});
+  assert.throws(()=>activation.recoverActivation(base,id,id,()=> 'active'),/RELEASE_REQUEST_PENDING/);
+  const result=activation.recoverActivation(base,id,id,(file,args)=>{
+    calls.push([file,...args]); return file==='systemctl'?'inactive':'';
+  });
+  assert.equal(result.state,'recovering');
+  assert.ok(calls[0].some(arg=>arg.includes('-recovery.service')));
+  assert.equal(calls[1][0],'systemd-run');
+  assert.equal(activation.readRequest(base).originalRelease,'release.previous');
+});

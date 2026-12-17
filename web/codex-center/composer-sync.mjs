@@ -51,7 +51,8 @@ export class ComposerSync {
   unbind() { this.current=null; }
   async refresh() {
     const s=this.current;
-    if (!s || !s.ready || s.writing || s.checking || s.state==='conflict') return;
+    if (!s || !s.ready || s.state==='conflict') return;
+    if (s.writing || s.checking) {s.refreshPending=true; return;}
     clearTimeout(s.timer); s.checking=true;
     const previous=copy(s.remote);
     try {
@@ -69,6 +70,7 @@ export class ComposerSync {
     finally {
       s.checking=false;
       if (s.dirty && s.state==='saving') this.schedule(s);
+      if (s.refreshPending && this.current===s) {s.refreshPending=false; void this.refresh();}
     }
   }
   clear(scope, expected) {
@@ -102,6 +104,7 @@ export class ComposerSync {
     } finally {
       s.writing=false;
       if (s.dirty && s.state==='saving') this.schedule(s);
+      if (s.refreshPending && this.current===s) {s.refreshPending=false; void this.refresh();}
     }
   }
   resolve(useServer) {

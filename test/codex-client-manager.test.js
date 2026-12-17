@@ -77,6 +77,23 @@ test('approval requires an explicit response and unsupported requests are reject
   assert.equal(s.rejection, 9);
 });
 
+test('explicit quota failures pause queued work and preserve a handoff status', async t => {
+  const {manager:m, servers} = fixture(t);
+  const a = await m.dispatch({action:'register', name:'A'});
+  const r = await m.dispatch({action:'start', accountId:a.id, projectId:'test', requestId:'start'});
+  await m.dispatch({action:'send', accountId:a.id, threadId:r.thread.id, text:'work', requestId:'send'});
+  const turnId = m.turns.get(r.thread.id), s = servers[0];
+  m.state.queues[r.thread.id] = {revision:'old', items:[{state:'queued'}]};
+  s.emit('notification', {method:'error', params:{threadId:r.thread.id, turnId, willRetry:true,
+    error:{codexErrorInfo:'rateLimitExceeded'}}});
+  assert.equal(m.state.accountIssues?.[a.id], undefined);
+  s.emit('notification', {method:'turn/completed', params:{threadId:r.thread.id,
+    turn:{id:turnId, status:'failed', error:{codexErrorInfo:'rateLimitExceeded'}}}});
+  assert.equal(m.state.accountIssues[a.id].code, 'QUOTA_LIMIT');
+  assert.equal(m.status.get(r.thread.id), 'limited');
+  assert.equal(m.state.queues[r.thread.id].items[0].state, 'paused');
+});
+
 test('writing requires an unprotected registered worktree and reservation', async t => {
   const { manager: m, project } = fixture(t);
   const a = await m.dispatch({ action: 'register', name: 'A' });

@@ -25,7 +25,7 @@ export function showReleases({rpc,call,el,button,notice,releaseId}) {
         if (desktop && request.state === 'waiting') status.append(button('Avbryt väntan',()=>call(async ()=>{
           await rpc('release/cancel',{id:request.id}); await load();
         })));
-        if (desktop && ['requested','waiting','activating'].includes(request.state)) status.append(
+        if (desktop && ['requested','waiting','activating','recovering'].includes(request.state)) status.append(
           button('Kontrollera avbruten aktivering',()=>call(async ()=>{
             if (!confirm('Kontrollera om aktiveringsprocessen har stannat och avsluta begäran om den har stannat?')) return;
             await rpc('release/recover',{id:request.id,confirmation:request.id}); await load();

@@ -39,3 +39,10 @@ test('legacy history rejects foreign identities, invalid cursors and mismatched 
   fs.writeFileSync(f.file,JSON.stringify({type:'session_meta',payload:{id:'another'}})+'\n');
   assert.throws(()=>legacy.readLegacyHistory('instance',f.thread,{registry:f.registry}),/LEGACY_ROLLOUT_INVALID/);
 });
+test('legacy history worker returns bounded pages without blocking the caller',async t=>{
+  const f=fixture(t);
+  const page=await legacy.runWorker('read','instance',f.thread,{registry:f.registry,limit:1});
+  assert.equal(page.items[0].text,'last');
+  assert.ok(page.nextCursor);
+  await assert.rejects(legacy.runWorker('read','instance','../bad',{registry:f.registry}),/INVALID_ID/);
+});

@@ -1766,11 +1766,14 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   composer.addEventListener('drop', e => {
     if (e.dataTransfer?.files.length) { e.preventDefault(); void call(() => addImages(e.dataTransfer.files)); }
   });
-  let pollFailures = 0, pollTimer = null;
+  let pollFailures = 0, pollTimer = null, lastDraftRefresh=0;
   async function poll() {
     if (!host.isConnected || pollBusy) return;
     pollBusy = true;
     try {
+      if (!document.hidden && sync.current?.state==='saved' && Date.now()-lastDraftRefresh>15000) {
+        lastDraftRefresh=Date.now(); void sync.refresh();
+      }
       const r = await rpc('events', { epoch, after: sequence,compact:true,
         ...(selected?{threadId:selected.threadId,accountId:selected.accountId}:{}) });
       pollFailures = 0; epoch = r.epoch; sequence = r.sequence;

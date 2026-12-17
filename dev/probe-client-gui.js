@@ -349,7 +349,7 @@ async function main() {
   // Reviewed handoffs must survive initialization of the new composer.
   await evaluate("document.querySelector('dialog[open]')?.close(); location.hash="+JSON.stringify(
     '#client?'+new URLSearchParams({account:account.id,thread})));
-  await wait("!!document.querySelector('.client-composer:not([hidden])')");
+  await wait("!!document.querySelector('.client-composer:not([hidden])') && [...document.querySelectorAll('.client-thread-actions button')].some(b=>b.textContent==='Förbered överlämning')");
   await evaluate("[...document.querySelectorAll('.client-thread-actions button')].find(b=>b.textContent==='Förbered överlämning').click()");
   await wait("[...document.querySelectorAll('dialog[open] button')].some(b=>b.textContent==='Spara överlämning'&&!b.disabled)");
   await evaluate("document.querySelector('dialog[open] textarea').value='Granskad överlämning'; [...document.querySelectorAll('dialog[open] button')].find(b=>b.textContent==='Spara överlämning').click()");
