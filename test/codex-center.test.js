@@ -64,6 +64,7 @@ function runNodeChild(args, env = process.env) {
 test('store uses a versioned migration, private atomic writes, and rejects future schemas', t => {
   assert.deepEqual(normalizeStore({ version: 0 }), {
     version: 1, projects: [], tasks: [], worktrees: [], reservations: [], reviews: [], integrations: [], deployments: [],
+    tests: [], handoffs: [], releasePlans: [],
   });
   assert.throws(() => normalizeStore({ version: 99 }), /CENTER_STORE_NEWER_VERSION/);
   const directory = tempDirectory(t);
