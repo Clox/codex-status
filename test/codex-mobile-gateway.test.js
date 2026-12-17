@@ -84,6 +84,12 @@ test('gateway protects APIs and handles browser history without exposing adminis
   assert.equal((await request(port, '/api/client', { method: 'POST', headers, body: '{"action":"maintenance-lock"}' })).status, 403);
   assert.equal((await request(port, '/api/operations/action', { method: 'POST', headers,
     body: '{"type":"pin-project","id":"example","enabled":true}' })).status, 200);
+  for (const type of ['pin-thread', 'hide-project']) {
+    assert.equal((await request(port, '/api/operations/action', { method: 'POST', headers,
+      body: JSON.stringify({ type, id:'account:thread', enabled:true }) })).status, 200);
+  }
+  assert.equal((await request(port, '/api/operations/action', { method: 'POST', headers,
+    body: '{"type":"pin-thread","id":"","enabled":true}' })).status, 403);
   assert.equal((await request(port, '/api/operations/action', { method: 'POST', headers,
     body: '{"type":"preferences","notifications":true}' })).status, 403);
   assert.equal((await request(port, '/api/operations/action', { method: 'POST', headers,

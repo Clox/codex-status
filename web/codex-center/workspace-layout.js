@@ -4,6 +4,11 @@ export function mountWorkspaceLayout(host) {
   const header = document.querySelector('.topbar');
   if (!sidebar || !header) return () => {};
   const body = document.body;
+  const mobileClose = document.createElement('button');
+  mobileClose.type = 'button'; mobileClose.className = 'workspace-mobile-close';
+  mobileClose.textContent = '×'; mobileClose.setAttribute('aria-label', 'Stäng navigation');
+  mobileClose.onclick = () => document.dispatchEvent(new Event('codex-navigation-selected'));
+  sidebar.append(mobileClose);
   const read = key => { try { return localStorage.getItem('codex-workspace-' + key); } catch { return null; } };
   const save = (key, value) => { try { localStorage.setItem('codex-workspace-' + key, String(value)); } catch {} };
   let width = Number(read('width')) || 300;
@@ -45,7 +50,7 @@ export function mountWorkspaceLayout(host) {
   };
   header.prepend(toggle); sidebar.append(handle); apply();
   return () => {
-    finish(); toggle.remove(); handle.remove();
+    finish(); toggle.remove(); handle.remove(); mobileClose.remove();
     body.classList.remove('workspace-sidebar-collapsed');
     body.style.removeProperty('--workspace-sidebar-width');
   };

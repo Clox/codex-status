@@ -366,3 +366,36 @@ test('compaction requires an idle thread and never retries an uncertain request'
   assert.equal(m.status.get(r.thread.id), 'unknown');
   await assert.rejects(m.dispatch({ action: 'compact', ...fields, requestId: 'retry' }), /REQUIRES_REVIEW/);
 });
+
+test('paged history requests newest turns first and preserves chronological order', async t => {
+  const {manager:m, servers} = fixture(t);
+  const a = await m.dispatch({action:'register',name:'A'});
+  const started = await m.dispatch({action:'start',accountId:a.id,projectId:'test',requestId:'start'});
+  const server = servers[0], request = server.request.bind(server);
+  server.request = async (method, params) => {
+    if (method === 'thread/read') return {thread:{id:started.thread.id}};
+    if (method === 'thread/turns/list') {
+      assert.equal(params.sortDirection,'desc');
+      return params.cursor ? {data:[{id:'one'}]} : {data:[{id:'three'},{id:'two'}],nextCursor:'older'};
+    }
+    return request(method,params);
+  };
+  const fields={accountId:a.id,threadId:started.thread.id};
+  const page=await m.dispatch({action:'read',...fields,limit:30});
+  assert.deepEqual(page.thread.turns.map(t=>t.id),['two','three']);
+  assert.equal(page.nextCursor,'older');
+  assert.equal((await m.dispatch({action:'read',...fields,limit:30,cursor:'older'})).thread.turns[0].id,'one');
+  await assert.rejects(m.dispatch({action:'read',...fields,limit:101}),/INVALID_PAGE/);
+});
+
+test('handoffs require source ownership and shared drafts never leak in overview', async t => {
+  const {manager:m}=fixture(t);
+  const a=await m.dispatch({action:'register',name:'A'}), b=await m.dispatch({action:'register',name:'B'});
+  const start=await m.dispatch({action:'start',accountId:a.id,projectId:'test',requestId:'start'});
+  const fields={accountId:a.id,threadId:start.thread.id};
+  await assert.rejects(m.dispatch({action:'handoff/create',...fields,accountId:b.id,title:'T',summary:'S'}),/THREAD_NOT_OWNED/);
+  const handoff=await m.dispatch({action:'handoff/create',...fields,title:'T',summary:'S'});
+  assert.equal((await m.dispatch({action:'handoff/read',id:handoff.id})).summary,'S');
+  await m.dispatch({action:'draft/write',...fields,revision:null,text:'private draft'});
+  assert.equal((await m.dispatch({action:'overview'})).threads[0].sharedDraft,undefined);
+});

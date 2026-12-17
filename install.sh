@@ -232,9 +232,14 @@ backup_if_present "$local_lib/codex-center-threads.js"
 backup_if_present "$local_lib/codex-center-accounts.js"
 backup_if_present "$local_lib/codex-center-queue.js"
 backup_if_present "$local_lib/codex-center-service.js"
-backup_if_present "$center_web_dir/index.html"
-backup_if_present "$center_web_dir/app.js"
-backup_if_present "$center_web_dir/styles.css"
+# The center imports additional modules and styles. Preserve any previous
+# copies before installing the complete payload on a fresh setup.
+for source_file in "$lib_source"/*; do
+  [[ -f $source_file ]] && backup_if_present "$local_lib/${source_file##*/}"
+done
+for source_file in "$web_source"/*; do
+  [[ -f $source_file ]] && backup_if_present "$center_web_dir/${source_file##*/}"
+done
 for account_number in 1 2 3; do
   backup_if_present "$applications_dir/codex-account${account_number}.desktop"
 done
@@ -322,9 +327,14 @@ install -m 0644 "$systemd_source/codex-auto-continue.timer" "$systemd_user_dir/c
 install -m 0644 "$systemd_source/codex-turn-observer.service" "$systemd_user_dir/codex-turn-observer.service"
 install -m 0644 "$systemd_source/codex-center.service" "$systemd_user_dir/codex-center.service"
 mkdir -p "$center_web_dir"
-install -m 0644 "$web_source/index.html" "$center_web_dir/index.html"
-install -m 0644 "$web_source/app.js" "$center_web_dir/app.js"
-install -m 0644 "$web_source/styles.css" "$center_web_dir/styles.css"
+for source_file in "$lib_source"/*; do
+  [[ -f $source_file ]] || continue
+  install -m 0644 "$source_file" "$local_lib/${source_file##*/}"
+done
+for source_file in "$web_source"/*; do
+  [[ -f $source_file ]] || continue
+  install -m 0644 "$source_file" "$center_web_dir/${source_file##*/}"
+done
 
 escape_config_value() {
   printf '%q' "$1"

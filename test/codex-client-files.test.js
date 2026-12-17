@@ -25,3 +25,20 @@ test('file preview confines reads to tracked regular UTF-8 files',t=>{
   assert.match(review.diff,/const a = 2/); assert.doesNotMatch(review.diff,/changed-secret/);
   assert.match(review.status,/untracked/);
 });
+test('review excludes sensitive paths from patches and status and returns commit metadata', t => {
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'client-review-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  execFileSync('git',['init','-q',root]);
+  const git=(...args)=>execFileSync('git',['-C',root,...args]);
+  fs.writeFileSync(path.join(root,'safe.js'),'before');
+  fs.writeFileSync(path.join(root,'AUTH.JSON'),'secret');
+  git('add','.'); git('-c','user.name=Test','-c','user.email=test@example.test','commit','-qm','seed');
+  fs.writeFileSync(path.join(root,'safe.js'),'after');
+  fs.writeFileSync(path.join(root,'AUTH.JSON'),'private-change');
+  fs.writeFileSync(path.join(root,'id_ed25519'),'private-key');
+  const review=reviewProjectDiff(root);
+  assert.deepEqual(review.files,['safe.js']);
+  assert.doesNotMatch(review.diff,/private-change/);
+  assert.doesNotMatch(review.status,/AUTH.JSON|id_ed25519/);
+  assert.equal(review.commits[0].title,'seed');
+});

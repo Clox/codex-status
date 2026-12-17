@@ -1,4 +1,7 @@
 import { mountWorkspaceLayout } from './workspace-layout.js';
+import { mountProjectNavigation, threadKey } from './project-navigation.mjs';
+import { showReleases as openReleases } from './release-ui.js';
+import { inboxNotifications, observeNotifications, openNotificationSettings } from './browser-notifications.mjs';
 
 const el = (tag, text, cls) => {
   const n = document.createElement(tag);
@@ -19,19 +22,28 @@ function option(n, value, label) {
 function safeLink(url) {
   try { const u = new URL(url); return ['https:', 'http:'].includes(u.protocol) ? u.href : null; } catch { return null; }
 }
-function inline(parent, text) {
-  const pattern = /(`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/[^\s)]+\)|\*\*[^*\n]+\*\*)/g;
+function inline(parent, text, openFile) {
+  const pattern = /(`[^`\n]+`|\[[^\]\n]+\]\([^\s)]+\)|\*\*[^*\n]+\*\*|\*[^*\n]+\*)/g;
   let last = 0;
+  const filePath = value => /^(?:[\w.-]+\/)*[\w.-]+\.[a-zA-Z0-9]{1,10}$/.test(value) &&
+    !value.split('/').some(part => part === '..' || part === '.');
   for (const m of text.matchAll(pattern)) {
     parent.append(document.createTextNode(text.slice(last, m.index)));
     const s = m[0];
-    if (s.startsWith('`')) parent.append(el('code', s.slice(1, -1)));
-    else if (s.startsWith('**')) parent.append(el('strong', s.slice(2, -2)));
+    if (s.startsWith('`')) {
+      const value = s.slice(1, -1), code = el('code', value);
+      if (openFile && filePath(value)) {
+        const link = button(value, () => openFile(value)); link.className = 'client-file-link';
+        link.replaceChildren(code); parent.append(link);
+      } else parent.append(code);
+    } else if (s.startsWith('**')) parent.append(el('strong', s.slice(2, -2)));
+    else if (s.startsWith('*')) parent.append(el('em', s.slice(1, -1)));
     else {
-      const match = s.match(/^\[([^\]]+)\]\((.+)\)$/);
-      const href = safeLink(match[2]);
+      const match = s.match(/^\[([^\]]+)\]\((.+)\)$/), href = safeLink(match[2]);
       if (href) { const a = el('a', match[1]); a.href = href; a.target = '_blank'; a.rel = 'noopener noreferrer'; parent.append(a); }
-      else parent.append(document.createTextNode(s));
+      else if (openFile && filePath(match[2])) {
+        const link = button(match[1], () => openFile(match[2])); link.className = 'client-file-link'; parent.append(link);
+      } else parent.append(document.createTextNode(s));
     }
     last = m.index + s.length;
   }
@@ -47,27 +59,43 @@ function highlight(node, text) {
   }
   node.append(document.createTextNode(text.slice(last)));
 }
-function markdown(text) {
-  const root = el('div', null, 'client-markdown');
-  const lines = String(text || '').split('\n');
+function markdown(text, openFile) {
+  const root = el('div', null, 'client-markdown'), lines = String(text || '').split('\n');
+  let list = null, listType = '';
   for (let i = 0; i < lines.length; i++) {
-    const line = lines[i];
-    if (line.startsWith('```')) {
+    const line = lines[i], fence = line.match(/^\s*(```|~~~)(.*)/);
+    if (fence) {
+      list = null;
       const code = [];
-      while (++i < lines.length && !lines[i].startsWith('```')) code.push(lines[i]);
+      while (++i < lines.length && !lines[i].trimStart().startsWith(fence[1])) code.push(lines[i]);
       const pre = el('pre'), c = el('code'); highlight(c, code.join('\n')); pre.append(c);
       const box = el('div', null, 'client-code');
+      if (fence[2].trim()) box.append(el('small', fence[2].trim().slice(0, 30)));
       box.append(button('Kopiera', () => navigator.clipboard.writeText(c.textContent)), pre); root.append(box);
     } else if (line.includes('|') && i + 1 < lines.length && /^\s*\|?\s*:?-{3,}/.test(lines[i+1])) {
-      const table = el('table'); const cells = s => s.trim().replace(/^\||\|$/g, '').split('|');
-      const row = (s, tag) => { const tr = el('tr'); for (const v of cells(s)) { const td = el(tag); inline(td, v.trim()); tr.append(td); } table.append(tr); };
+      list = null;
+      const table = el('table'), cells = s => s.trim().replace(/^\||\|$/g, '').split('|');
+      const row = (s, tag) => { const tr = el('tr'); for (const v of cells(s)) { const td = el(tag); inline(td, v.trim(), openFile); tr.append(td); } table.append(tr); };
       row(line, 'th'); i++;
       while (i + 1 < lines.length && lines[i+1].includes('|')) row(lines[++i], 'td');
       root.append(table);
-    } else if (line.trim()) {
-      const heading = line.match(/^(#{1,6})\s+(.*)/), list = line.match(/^\s*[-*]\s+(.*)/);
-      const p = el(heading ? 'h' + Math.min(heading[1].length + 2, 6) : 'p');
-      inline(p, heading ? heading[2] : list ? '• ' + list[1] : line); root.append(p);
+    } else {
+      const entry = line.match(/^\s*(?:([-*+])|(\d+)\.)\s+(.*)/);
+      if (entry) {
+        const type = entry[2] ? 'ol' : 'ul';
+        if (!list || listType !== type) {
+          list = el(type); listType = type;
+          if (type === 'ol') list.start = Number(entry[2]);
+          root.append(list);
+        }
+        const li = el('li'); inline(li, entry[3], openFile); list.append(li); continue;
+      }
+      list = null;
+      if (!line.trim()) continue;
+      const heading = line.match(/^(#{1,6})\s+(.*)/), quote = line.match(/^>\s?(.*)/);
+      if (/^\s*(?:---+|\*\*\*+)\s*$/.test(line)) { root.append(el('hr')); continue; }
+      const p = el(heading ? 'h' + Math.min(heading[1].length + 2, 6) : quote ? 'blockquote' : 'p');
+      inline(p, heading ? heading[2] : quote ? quote[1] : line, openFile); root.append(p);
     }
   }
   return root;
@@ -76,9 +104,9 @@ function markdown(text) {
 export function mountClient(host, { request, data, notice, navigationHost }) {
   const rpc = (action, fields = {}) => request('/api/client', { action, ...fields });
   let overview = null, selected = null, epoch = null, sequence = 0, items = new Map(), active = false;
-  let visibleItems = 300;
+  let visibleItems = 300, historyCursor = null, loadingHistory = false;
   let models = [], images = [], files = [], pollBusy = false, selectionVersion = 0, pending = [], threadFloor = 0, opening = false, submitting = false;
-  const accountInfo = new Map(), accountModels = new Map(), loginInfo = new Map(), groupOpen = new Map(), requestNodes = new Map();
+  const accountInfo = new Map(), accountModels = new Map(), loginInfo = new Map(), requestNodes = new Map();
   let sideParts = null, accountDialog = null, inboxDialog = null, inboxPage = null, queueView = null, threadSearch = '';
   let editingQueueId = null, queueEditText = '', queueLoading = 0, lastInboxRefresh = 0;
   const scrollPositions = new Map(), imageDrafts = new Map();
@@ -116,6 +144,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   function restoreDraft(t, version) {
     const key = draftKey(t);
     try { input.value = localStorage.getItem('codex-draft-text:' + key) || ''; } catch { input.value = ''; }
+    growComposer();
     const cached = imageDrafts.get(key) || {}; images = [...(cached.images || [])]; files = [...(cached.files || [])]; imageInput.value = ''; renderImages();
     if (!imageDrafts.has(key)) void imageStore('readonly', key).then(value => {
       if (!imageDrafts.has(key)) imageDrafts.set(key, Array.isArray(value) ? { images: value, files: [] } : value || {});
@@ -134,6 +163,44 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   const shell = el('div', null, 'client-layout'), side = el('aside', null, 'client-side');
   const main = el('div', null, 'client-main'), toolbar = el('div', null, 'client-toolbar');
   const history = el('div', null, 'client-history'), waits = el('div', null, 'client-waits');
+  const searchPanel = el('div', null, 'client-history-search'), searchInput = el('input');
+  searchInput.type = 'search'; searchInput.placeholder = 'Sök i konversationen';
+  searchInput.setAttribute('aria-label', 'Sök i konversationen');
+  const searchCount = el('small'); searchCount.setAttribute('aria-live', 'polite');
+  let searchIndex = -1, searchMatches = [];
+  searchPanel.hidden = true;
+  function findMessages() {
+    const query = searchInput.value.trim().toLocaleLowerCase('sv-SE');
+    searchMatches = query ? [...items.values()].filter(item => {
+      const content = item.text || item.aggregatedOutput || (item.content || []).filter(p => p.type === 'text').map(p => p.text).join(' ');
+      return String(content || '').toLocaleLowerCase('sv-SE').includes(query);
+    }).map(item => item.id) : [];
+    searchIndex = -1; searchCount.textContent = searchMatches.length + ' träffar';
+  }
+  function jumpToMessage(id) {
+    const all = [...items.keys()], index = all.indexOf(id);
+    if (index < 0) return;
+    if (index < all.length - visibleItems) visibleItems = all.length - index;
+    if (!renderedItems.has(id)) renderHistory();
+    const node = [...history.querySelectorAll('[data-message-id]')].find(n => n.dataset.messageId === id);
+    if (node) { node.scrollIntoView({ block:'center' }); node.focus({ preventScroll:true }); }
+  }
+  function nextMatch(direction) {
+    if (!searchMatches.length) return;
+    searchIndex = (searchIndex + direction + searchMatches.length) % searchMatches.length;
+    searchCount.textContent = (searchIndex + 1) + ' av ' + searchMatches.length;
+    jumpToMessage(searchMatches[searchIndex]);
+  }
+  searchInput.oninput = findMessages;
+  searchInput.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); nextMatch(e.shiftKey ? -1 : 1); } };
+  const searchAll = button('Sök i hela historiken', () => call(async () => {
+    searchAll.disabled = true;
+    try { await loadFullHistory(); findMessages(); }
+    finally { searchAll.disabled = false; }
+  }));
+  searchPanel.append(searchInput, searchCount, button('Föregående', () => nextMatch(-1)),
+    button('Nästa', () => nextMatch(1)), searchAll, button('Stäng', () => { searchPanel.hidden = true; }));
+  const renderedItems = new Map();
   const composer = el('form', null, 'client-composer'), input = el('textarea');
   input.placeholder = 'Skriv till Codex…'; input.rows = 2; input.setAttribute('aria-label', 'Meddelande till Codex');
   const controls = el('div', null, 'client-controls'), imageInput = el('input');
@@ -181,7 +248,11 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       })); previews.append(row);
     });
   }
-  input.oninput = saveDraft;
+  input.oninput = () => { growComposer(); saveDraft(); };
+  function growComposer() {
+    input.style.height = 'auto';
+    input.style.height = Math.min(input.scrollHeight, Math.max(90, window.innerHeight * .22)) + 'px';
+  }
   const sharedDraft = el('details', null, 'client-shared-draft');
   sharedDraft.append(el('summary', 'Delat textutkast'),
     el('small', 'Spara eller hämta text mellan enheter. Bilagor stannar på den här enheten.'));
@@ -200,7 +271,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     if (input.value && input.value !== draft.text && !confirm('Ersätt texten i meddelandefältet?')) return;
     input.value = draft.text; saveDraft();
   })));
-  composer.append(input, previews, controls, queuePanel, recoveryPanel, sharedDraft); main.append(toolbar, history, waits, composer);
+  composer.append(input, previews, controls, queuePanel, recoveryPanel, sharedDraft); main.append(toolbar, searchPanel, history, waits, composer);
   if (navigationHost) { navigationHost.append(side); shell.classList.add('client-integrated'); } else shell.append(side);
   shell.append(main); host.append(shell);
   const unmountLayout = navigationHost ? mountWorkspaceLayout(host) : () => {};
@@ -216,13 +287,19 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     if (page && page !== 'client') return;
     const params = new URLSearchParams(query), accountId = params.get('account'), threadId = params.get('thread');
     if (accountId && threadId) {
-      if (selected?.accountId === accountId && selected?.threadId === threadId) return;
+      if (selected?.accountId === accountId && selected?.threadId === threadId) {
+        if (params.get('message')) {
+          if (!items.has(params.get('message'))) await loadFullHistory();
+          jumpToMessage(params.get('message'));
+        }
+        return;
+      }
       const thread = overview?.threads.find(t => t.accountId === accountId && t.threadId === threadId && !t.archived);
       if (thread) { await openThread(thread, false); return; }
       notice('Konversationen är inte tillgänglig. Välj en annan i navigationen.', true);
       newThread(false); return;
     }
-    if (params.has('new') || !query) { if (selected || !toolbar.querySelector('.client-new')) newThread(false); }
+    if (params.has('new') || !query) { if (selected || !toolbar.querySelector('.client-new')) newThread(false, params.get('project') || ''); }
   }
   const onRoute = () => { void call(followRoute); };
   document.addEventListener('codex-client-route', onRoute);
@@ -318,8 +395,15 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     const compact = toolbar.querySelector('[data-compact]');
     if (compact) compact.disabled = running || submitting || status === 'unknown';
     const usage = overview?.usage?.[selected.threadId], total = usage?.last?.totalTokens;
-    label.textContent = [status === 'unknown' ? 'Kontakt förlorad. Kontrollera och återanslut före nytt meddelande.' : statusLabels[status] || 'Redo',
-      Number.isFinite(total) ? total.toLocaleString('sv-SE') + ' kontexttoken' : '',
+    const activity = overview?.activity?.[selected.threadId];
+    const activityNames = {commandExecution:'Terminal', fileChange:'Filändringar', mcpToolCall:'MCP-verktyg',
+      dynamicToolCall:'Verktyg', webSearch:'Webbsökning', collabAgentToolCall:'Underagent',
+      agentMessage:'Agentsvar', imageView:'Bildvisning', imageGeneration:'Bildgenerering'};
+    const observed = running && activity ? 'Senast observerat: ' +
+      (activityNames[activity.itemType] || ({'turn/plan/updated':'Planering','turn/diff/updated':'Diff',
+        'turn/started':'Start','item/completed':'Avslutad aktivitet'}[activity.method] || 'Aktivitet')) : '';
+    label.textContent = [status === 'unknown' ? 'Kontakt förlorad. Kontrollera och återanslut före nytt meddelande.' : statusLabels[status] || 'Redo', observed,
+      Number.isFinite(total) ? total.toLocaleString('sv-SE') + ' token i senaste rapporten' : '',
       usage?.modelContextWindow ? 'Fönster ' + usage.modelContextWindow.toLocaleString('sv-SE') : ''].filter(Boolean).join(' · ');
   }
   const inboxLabels = { waiting:'Väntar på mig', result:'Nytt resultat', review:'Granskning',
@@ -327,6 +411,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   const queueLabels = { queued:'Köad', paused:'Pausad', sending:'Skickar', sent:'Skickad', uncertain:'Osäker' };
   async function loadInbox() {
     inboxPage = await rpc('inbox/list');
+    void observeNotifications(inboxNotifications(inboxPage.items)).catch(() => {});
     lastInboxRefresh = Date.now();
     renderSide();
     if (inboxDialog?.refresh) void call(() => inboxDialog.refresh());
@@ -438,32 +523,13 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     dialog.onclose = () => { dialog.remove(); inboxDialog = null; };
     dialog.showModal(); void call(() => load());
   }
-  function showReleases() {
-    const dialog = el('dialog', null, 'client-dialog');
-    const head = el('div', null, 'client-dialog-head');
-    head.append(el('h2', 'Förberedda DEV-releaser'), button('Stäng', () => dialog.close()));
-    const rows = el('div', null, 'client-account-list');
-    dialog.append(head, el('p', 'Aktivering görs på datorn när klienten är i vila. Föregående release sparas för rollback.'), rows);
-    document.body.append(dialog); dialog.onclose = () => dialog.remove(); dialog.showModal();
-    void call(async () => {
-      const candidates = await rpc('release/list');
-      if (!candidates.length) rows.append(el('p', 'Inga förberedda kandidater.'));
-      for (const candidate of candidates) {
-        const row = el('div', null, 'client-account-card');
-        const command = '~/.local/share/codex-status-dev/bin/codex-status-dev activate-pending ' + candidate.id;
-        row.append(el('strong', candidate.id), el('p', candidate.commit.slice(0, 12)),
-          el('small', { active:'Aktiv', rollback:'Återställningsversion', prepared:'Väntar på aktivering' }[candidate.status] || ''));
-        if (candidate.status === 'prepared') row.append(el('code', command),
-          button('Kopiera kommando', () => call(() => navigator.clipboard.writeText(command))));
-        rows.append(row);
-      }
-    });
-  }
-  function showProjectFile() {
+  function showReleases() { return openReleases({rpc,call,el,button,notice}); }
+  function showProjectFile(initialPath = '') {
     const fields = selectedFields(), dialog = el('dialog', null, 'client-dialog');
     const head = el('div', null, 'client-dialog-head');
     head.append(el('h2', 'Visa lokal projektfil'), button('Stäng', () => dialog.close()));
     const inputPath = el('input'); inputPath.placeholder = 'Relativ sökväg i arbetskopian';
+    if (typeof initialPath === 'string') inputPath.value = initialPath;
     const preview = el('pre'), attach = button('Bifoga som text', () => call(async () => {
       if (!file || draftKey(selected) !== draftKey(fields)) return;
       if (files.length >= 4) throw Error('TOO_MANY_FILES');
@@ -482,12 +548,41 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   }
   async function showDiff(worktreeId) {
     const result = await rpc('worktree/diff', { worktreeId });
-    const dialog = el('dialog', null, 'client-dialog');
+    const dialog = el('dialog', null, 'client-dialog client-review-dialog');
     const head = el('div', null, 'client-dialog-head');
     head.append(el('h2', 'Granska arbetskopia'), button('Stäng', () => dialog.close()));
-    dialog.append(head, el('p', 'Jämfört med ' + result.base), el('pre', result.status || 'Ren arbetskopia'),
-      el('pre', result.diff || 'Ingen spårad skillnad.'));
-    document.body.append(dialog); dialog.onclose = () => dialog.remove(); dialog.showModal();
+    dialog.append(head, el('p', 'Jämfört med ' + result.base));
+    const status = el('details'); status.open = Boolean(result.status);
+    status.append(el('summary', 'Ocommitterade ändringar'), el('pre', result.status || 'Ren arbetskopia'));
+    dialog.append(status);
+    if (result.commits?.length) {
+      const commits = el('details'); commits.append(el('summary', 'Senaste commits'));
+      for (const c of result.commits) commits.append(el('p', c.commit.slice(0, 10) + ' · ' + c.title));
+      dialog.append(commits);
+    }
+    const files = el('div', null, 'client-review-files');
+    const sections = String(result.diff || '').split(/(?=^diff --git )/m).filter(Boolean);
+    sections.forEach((section, index) => {
+      const lines = section.split('\n'), title = result.files?.[index] || lines[0];
+      const details = el('details'); details.append(el('summary', title));
+      let rendered = false;
+      details.ontoggle = () => {
+        if (!details.open || rendered) return;
+        rendered = true;
+        const patch = el('pre', null, 'client-patch');
+        for (const line of lines.slice(0, 5000)) {
+          const cls = line.startsWith('+') && !line.startsWith('+++') ? 'patch-add' :
+            line.startsWith('-') && !line.startsWith('---') ? 'patch-remove' :
+              line.startsWith('@@') ? 'patch-hunk' : '';
+          patch.append(el('span', line + '\n', cls));
+        }
+        if (lines.length > 5000) patch.append(document.createTextNode('Visningen är avkortad.\n'));
+        details.append(patch);
+      };
+      files.append(details);
+    });
+    if (!sections.length) files.append(el('p', 'Ingen spårad skillnad.'));
+    dialog.append(files); document.body.append(dialog); dialog.onclose = () => dialog.remove(); dialog.showModal();
   }
   async function refresh() {
     overview = await rpc('overview');
@@ -615,20 +710,54 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       renderAccounts();
     });
   }
+  async function pinThread(t, enabled) {
+    const key = threadKey(t);
+    const result = await request('/api/operations/action', { type:'pin-thread', id:key, enabled });
+    if (data()?.preferences) data().preferences.pinnedThreads = result.preferences.pinnedThreads;
+    pinned = pinned.filter(x => x !== t.threadId && x !== key);
+    try { localStorage.setItem('codex-client-pins', JSON.stringify(pinned)); } catch {}
+    renderSide();
+  }
   function renderSide() {
     if (!sideParts) {
       side.append(button('＋ Ny konversation', () => newThread()));
-      const search = el('input'); search.placeholder = 'Sök konversationer'; search.value = threadSearch;
-      const list = el('div', null, 'client-thread-list');
       const inbox = el('div', null, 'client-inbox');
+      const nav = el('nav', null, 'project-navigation'); nav.setAttribute('aria-label', 'Projekt och konversationer');
       const tools = el('details', null, 'client-side-tools');
       tools.append(el('summary', 'Klientverktyg'), button('Arbetskö', () => { location.hash = 'queue'; }),
-        button('Hantera konton', showAccounts), button('DEV-releaser', showReleases));
-      side.append(inbox, search, el('h2', 'Projekt'), list, tools);
-      sideParts = { search, list, inbox };
-      search.oninput = () => { threadSearch = search.value; renderSide(); };
+        button('Hantera konton', showAccounts), button('Snabbväxling · Ctrl+K', showPalette),
+        button('Arbetsytans utseende', showWorkspaceSettings), button('DEV-releaser', showReleases),
+        button('Notiser på den här enheten', () => openNotificationSettings({el,button,call,notice,getItems:()=>inboxPage?.items || []})));
+      side.append(inbox, nav, tools);
+      const navigation = mountProjectNavigation(nav, {
+        create: id => newThread(true, id),
+        open: t => call(() => openThread(t)),
+        pinProject: p => call(async () => {
+          const result = await request('/api/operations/action', { type:'pin-project', id:p.id, enabled:!p.pinned });
+          p.pinned = result.preferences.pinnedProjects.includes(p.id); renderSide();
+        }),
+        hideProject: p => call(async () => {
+          const result = await request('/api/operations/action', { type:'hide-project', id:p.id, enabled:!p.hidden });
+          p.hidden = result.preferences.hiddenProjects.includes(p.id); renderSide();
+        }),
+        pinThread: (t, enabled) => call(() => pinThread(t, enabled)),
+        rename: t => call(async () => {
+          const name = prompt('Konversationens titel', t.title || '');
+          if (!name?.trim()) return;
+          await rpc('rename', { accountId:t.accountId, threadId:t.threadId, name:name.trim() }); await refresh();
+        }),
+        archive: t => call(async () => {
+          if (!confirm('Arkivera konversationen?')) return;
+          await rpc('archive', { accountId:t.accountId, threadId:t.threadId });
+          if (selected && threadKey(selected) === threadKey(t)) {
+            selected = null; composer.hidden = true; toolbar.replaceChildren(); history.replaceChildren(); waits.replaceChildren();
+          }
+          await refresh();
+        })
+      });
+      sideParts = { inbox, navigation };
     }
-    const { search, list, inbox } = sideParts;
+    const { inbox, navigation } = sideParts;
     inbox.replaceChildren();
     const inboxButton = button('Inkorg · ' + (inboxPage?.unread || 0), showInbox);
     inboxButton.setAttribute('aria-label', 'Visa inkorg, ' + (inboxPage?.unread || 0) + ' uppmärksamhetsbehov');
@@ -640,144 +769,297 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         preview.append(button(inboxLabels[item.category] + ' · ' + item.title, () => call(() => openInboxTarget(item))));
       inbox.append(preview);
     }
-    list.replaceChildren();
-    const groups = new Map();
-    for (const t of overview?.threads || []) {
-      if (t.archived || !(t.title || t.threadId).toLowerCase().includes(search.value.toLowerCase())) continue;
-      const key = pinned.includes(t.threadId) ? '' : t.projectId;
-      if (!groups.has(key)) groups.set(key, []); groups.get(key).push(t);
-    }
-    const projects = data()?.projects || [];
-    if (!search.value.trim()) for (const project of projects)
-      if (!groups.has(project.id)) groups.set(project.id, []);
-    const sorted = [...groups].sort(([a], [b]) => Number(!b) - Number(!a) ||
-      Number(Boolean(projects.find(p => p.id === b)?.pinned)) - Number(Boolean(projects.find(p => p.id === a)?.pinned)));
-    for (const [key, threads] of sorted) {
-      const project = projects.find(p => p.id === key);
-      const name = key ? project?.name || key : 'Fästa konversationer';
-      const group = el('details'); group.open = groupOpen.get(key) ?? true;
-      group.ontoggle = () => groupOpen.set(key, group.open);
-      const summary = el('summary', name);
-      if (project) {
-        const create = button('＋', e => { e.preventDefault(); e.stopPropagation(); newThread(true, project.id); });
-        create.title = 'Ny konversation i ' + name; create.setAttribute('aria-label', create.title);
-        const pin = button(project.pinned ? 'Lossa projekt' : 'Fäst projekt', e => {
-          e.preventDefault(); e.stopPropagation();
-          void call(async () => {
-            const result = await request('/api/operations/action', { type:'pin-project', id:project.id, enabled:!project.pinned });
-            project.pinned = result.preferences.pinnedProjects.includes(project.id); renderSide();
-          });
-        });
-        summary.append(create, pin);
-      }
-      group.append(summary);
-      for (const t of threads) {
-        const state = overview.status?.[t.threadId], running = overview.turns?.[t.threadId];
-        const unread = t.completedAt > (t.readAt || 0);
-        const b = button('', () => call(() => openThread(t)));
-        const badge = ['waiting-approval','waiting-input','unknown','failed'].includes(state) ? statusLabels[state] :
-          running ? 'Arbetar' : unread ? 'Oläst' : '';
-        b.append(el('span', t.title || t.threadId.slice(0, 12), 'client-thread-title'));
-        if (badge) b.append(el('small', badge, 'client-thread-badge ' + (running ? 'running' : state || 'unread')));
-        b.title = badge || 'Redo';
-        if (selected?.threadId === t.threadId) b.setAttribute('aria-current', 'page');
-        b.className = 'client-thread' + (selected?.threadId === t.threadId ? ' selected' : '');
-        group.append(b);
-      }
-      list.append(group);
-    }
-    if (!groups.size) list.append(el('p', 'Inga konversationer matchar.', 'client-muted'));
+    navigation.update({ projects:data()?.projects || [], threads:overview?.threads || [],
+      pinned:[...pinned, ...(data()?.preferences?.pinnedThreads || [])],
+      selectedKey:selected ? threadKey(selected) : '', overview });
     accountDialog?.renderAccounts?.();
   }
-  function newThread(navigate = true, projectId = '') {
-    if (navigate) setRoute(null);
+  function applyWorkspacePreferences() {
+    let prefs = {};
+    try { prefs = JSON.parse(localStorage.getItem('codex-workspace-prefs') || '{}'); } catch {}
+    const size = ['small','normal','large'].includes(prefs.size) ? prefs.size : 'normal';
+    document.body.dataset.workspaceText = size;
+    document.body.classList.toggle('workspace-compact', prefs.compact === true);
+    return { size, compact:prefs.compact === true };
+  }
+  applyWorkspacePreferences();
+  function showWorkspaceSettings() {
+    const dialog = el('dialog', null, 'client-dialog'), head = el('div', null, 'client-dialog-head');
+    head.append(el('h2', 'Arbetsytans utseende'), button('Stäng', () => dialog.close()));
+    const prefs = applyWorkspacePreferences(), size = select('Textstorlek');
+    for (const [value, label] of [['small','Liten'],['normal','Normal'],['large','Stor']]) option(size, value, label);
+    size.value = prefs.size;
+    const compact = el('input'); compact.type = 'checkbox'; compact.checked = prefs.compact;
+    const sizeLabel = el('label', 'Textstorlek'), compactLabel = el('label', 'Kompakt visning');
+    sizeLabel.append(size); compactLabel.append(compact);
+    const save = () => {
+      try { localStorage.setItem('codex-workspace-prefs', JSON.stringify({size:size.value,compact:compact.checked})); }
+      catch { notice('Inställningarna kunde inte sparas.', true); return; }
+      applyWorkspacePreferences();
+    };
+    size.onchange = compact.onchange = save;
+    dialog.append(head, sizeLabel, compactLabel, el('p', 'Valen sparas på den här enheten.'));
+    document.body.append(dialog); dialog.onclose = () => dialog.remove(); dialog.showModal();
+  }
+  function showPalette() {
+    if (document.querySelector('.client-palette[open]')) return;
+    const dialog = el('dialog', null, 'client-dialog client-palette'), search = el('input');
+    search.type = 'search'; search.placeholder = 'Sök konversation eller kommando…';
+    search.setAttribute('aria-label', 'Sök konversation eller kommando');
+    const list = el('div', null, 'client-palette-list');
+    const commands = [
+      ['Ny konversation', () => newThread()], ['Visa inkorg', showInbox], ['Hantera konton', showAccounts],
+      ['Arbetsytans utseende', showWorkspaceSettings], ['DEV-releaser', showReleases]
+    ];
+    function draw() {
+      const q = search.value.trim().toLocaleLowerCase('sv-SE');
+      const matches = commands.map(([title, run]) => ({title, run, kind:'Kommando'}));
+      const projects = new Map((data()?.projects || []).map(p => [p.id, p.name]));
+      for (const t of overview?.threads || []) if (!t.archived) {
+        const project = projects.get(t.projectId) || '';
+        matches.push({title:t.title || t.threadId, kind:project || 'Konversation', run:() => call(() => openThread(t))});
+      }
+      list.replaceChildren();
+      for (const item of matches.filter(m => (m.title + ' ' + m.kind).toLocaleLowerCase('sv-SE').includes(q)).slice(0, 60)) {
+        const row = button(item.title, () => { dialog.close(); item.run(); });
+        row.append(el('small', item.kind)); list.append(row);
+      }
+      if (!list.childElementCount) list.append(el('p', 'Inga träffar.'));
+    }
+    search.oninput = draw;
+    dialog.onkeydown = e => {
+      const rows = [...list.querySelectorAll('button')], index = rows.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        e.preventDefault(); if (!rows.length) return;
+        rows[(index + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length].focus();
+      } else if (e.key === 'Enter' && document.activeElement === search) {
+        e.preventDefault(); rows[0]?.click();
+      }
+    };
+    dialog.append(search, list, button('Stäng', () => dialog.close()));
+    document.body.append(dialog); dialog.onclose = () => dialog.remove(); draw(); dialog.showModal(); search.focus();
+  }
+  const onShortcut = e => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k' && !e.isComposing &&
+        !document.querySelector('dialog[open]')) { e.preventDefault(); showPalette(); }
+  };
+  document.addEventListener('keydown', onShortcut);
+  function showHandoff() {
+    if (!selected) return;
+    const source = selectedFields(), meta = overview?.threads.find(t => t.threadId === source.threadId);
+    const dialog = el('dialog', null, 'client-dialog'), head = el('div', null, 'client-dialog-head');
+    head.append(el('h2', 'Förbered överlämning'), button('Stäng', () => dialog.close()));
+    const title = el('input'); title.value = meta?.title || 'Överlämning'; title.maxLength = 160;
+    const summary = el('textarea'); summary.rows = 10; summary.maxLength = 20000;
+    const recent = [...items.values()].filter(i => ['userMessage','agentMessage'].includes(i.type)).slice(-8);
+    summary.value = recent.map(i => (i.type === 'userMessage' ? 'Användare' : 'Codex') + ': ' +
+      (i.text || (i.content || []).filter(p => p.type === 'text').map(p => p.text).join(' '))).join('\n\n').slice(-12000);
+    const save = button('Spara överlämning', () => call(async () => {
+      const result = await rpc('handoff/create', { ...source, title:title.value, summary:summary.value });
+      dialog.close(); notice('Överlämningen är sparad.'); newThread(true, result.projectId, result);
+    }));
+    const titleLabel = el('label', 'Titel'), summaryLabel = el('label', 'Granska sammanfattningen');
+    titleLabel.append(title); summaryLabel.append(summary);
+    dialog.append(head, el('p', 'Redigera innehållet innan det sparas. En ny konversation skapas först när du skickar ett meddelande.'),
+      titleLabel, summaryLabel, save);
+    document.body.append(dialog); dialog.onclose = () => dialog.remove(); dialog.showModal();
+  }
+  function newThread(navigate = true, projectId = '', handoff = null) {
+    if (navigate) {
+      setRoute(null);
+      if (projectId) window.history.replaceState(null, '', '#client?' + new URLSearchParams({ new:'1', project:projectId }));
+    }
     document.dispatchEvent(new Event('codex-navigation-selected'));
     saveDraft();
     toolbar.replaceChildren(); history.replaceChildren(); waits.replaceChildren(); requestNodes.clear();
     ++selectionVersion; ++queueLoading; queueView = null; editingQueueId = null;
-    opening = false; selected = null; active = false; items.clear(); composer.hidden = true;
+    opening = false; selected = null; active = false; historyCursor = null; items.clear(); renderedItems.clear(); searchPanel.hidden = true; composer.hidden = true;
     const form = el('form', null, 'client-new');
-    const heading = el('h2', 'Ny konversation');
-    const intro = el('p', 'Välj projekt och beskriv vad Codex ska göra.', 'client-muted');
+    const heading = el('h2', 'Vad vill du arbeta med?');
+    const prompt = el('textarea'); prompt.rows = 3; prompt.placeholder = 'Skriv ett meddelande till Codex…';
+    prompt.setAttribute('aria-label', 'Meddelande till Codex');
+    const grow = () => { prompt.style.height = 'auto'; prompt.style.height = Math.min(prompt.scrollHeight, 280) + 'px'; };
+    try { prompt.value = sessionStorage.getItem('codex-new-draft') || ''; } catch {}
+    prompt.oninput = () => { grow(); try { sessionStorage.setItem('codex-new-draft', prompt.value); } catch {} };
+    const attachments = { images:[], files:[] }, previews = el('div', null, 'client-previews');
+    const attachInput = el('input'); attachInput.type = 'file'; attachInput.multiple = true;
+    attachInput.accept = imageInput.accept; attachInput.setAttribute('aria-label', 'Bifoga bilder eller textfiler');
+    const attach = el('label', 'Bifoga', 'client-attach'); attach.append(attachInput);
+    function drawAttachments() {
+      previews.replaceChildren();
+      for (const [kind, list] of Object.entries(attachments)) list.forEach((value, index) => {
+        const row = el('span');
+        if (kind === 'images') { const img = el('img'); img.src = value; img.alt = 'Bifogad bild'; row.append(img); }
+        else row.append(el('small', value.name));
+        row.append(button('Ta bort', () => { list.splice(index, 1); drawAttachments(); })); previews.append(row);
+      });
+    }
+    async function addAttachments(incoming) {
+      const next = await readAttachments(incoming);
+      if (attachments.images.length + next.images.length > 4 || attachments.files.length + next.files.length > 4)
+        throw Error('För många bilagor');
+      attachments.images.push(...next.images); attachments.files.push(...next.files); drawAttachments();
+    }
+    attachInput.onchange = () => { const chosen = [...attachInput.files]; attachInput.value = ''; void call(() => addAttachments(chosen)); };
+    form.addEventListener('paste', e => {
+      if (e.clipboardData?.files.length) { e.preventDefault(); const chosen = [...e.clipboardData.files]; void call(() => addAttachments(chosen)); }
+    });
+    form.addEventListener('dragover', e => { if (e.dataTransfer?.types.includes('Files')) e.preventDefault(); });
+    form.addEventListener('drop', e => {
+      if (e.dataTransfer?.files.length) { e.preventDefault(); const chosen = [...e.dataTransfer.files]; void call(() => addAttachments(chosen)); }
+    });
     const project = select('Projekt'); option(project, '', 'Välj projekt');
     for (const p of data()?.projects || []) option(project, p.id, p.name);
-    project.value = projectId;
-    const projectLabel = el('label', 'Projekt'); projectLabel.append(project);
-    const prompt = el('textarea'); prompt.rows = 7; prompt.placeholder = 'Vad vill du att Codex ska hjälpa till med?';
-    const promptLabel = el('label', 'Meddelande'); promptLabel.append(prompt);
-    try { prompt.value = sessionStorage.getItem('codex-new-draft') || ''; } catch {}
-    prompt.oninput = () => { try { sessionStorage.setItem('codex-new-draft', prompt.value); } catch {} };
-    const advanced = el('details', null, 'client-advanced'); advanced.append(el('summary', 'Fler inställningar'));
-    const account = select('Konto'); option(account, '', 'Automatiskt');
+    const account = select('Konto'); option(account, '', 'Välj konto');
     for (const a of overview?.accounts || []) option(account, a.id, a.name);
-    const accountLabel = el('label', 'Konto'); accountLabel.append(account);
-    const modelLabel = el('label', 'Modell'); modelLabel.append(model);
-    const effortLabel = el('label', 'Resonemang'); effortLabel.append(effort);
-    const modeLabel = el('label', 'Arbetsläge'); modeLabel.append(mode);
+    const labeled = (name, field) => { const label = el('label', name); label.append(field); return label; };
     const write = el('input'); write.type = 'checkbox';
-    const writeLabel = el('label', null, 'client-check'); writeLabel.append(write, document.createTextNode('Tillåt filändringar i en separat arbetskopia'));
+    const writeLabel = el('label', null, 'client-check');
+    writeLabel.append(write, document.createTextNode('Tillåt filändringar'));
     const tree = select('Arbetskopia'); option(tree, '', 'Skapa en ny vid start');
-    const treeLabel = el('label', 'Arbetskopia'); treeLabel.append(tree); treeLabel.hidden = true;
-    const base = select('Basgren');
-    const baseLabel = el('label', 'Bas för ny arbetskopia'); baseLabel.append(base); baseLabel.hidden = true;
-    const task = select('Utvecklingsuppgift'); option(task, '', 'Ingen befintlig uppgift');
-    const taskLabel = el('label', 'Koppla till uppgift'); taskLabel.append(task); taskLabel.hidden = true;
+    const treeLabel = labeled('Arbetskopia', tree);
+    const base = select('Basgren'), baseLabel = labeled('Basgren för ny arbetskopia', base);
+    const task = select('Utvecklingsuppgift'), taskLabel = labeled('Koppla till uppgift', task);
+    const advanced = el('details', null, 'client-new-options');
+    advanced.append(el('summary', 'Arbetskopia och behörigheter'), writeLabel, treeLabel, baseLabel, taskLabel);
+    const options = el('details', null, 'client-new-options');
+    options.append(el('summary', 'Modell och arbetsläge'), labeled('Modell', model), labeled('Resonemang', effort), labeled('Arbetsläge', mode));
+    const controls = el('div', null, 'client-new-controls');
+    controls.append(labeled('Projekt', project), labeled('Konto', account));
+    if (handoff) {
+      if (!prompt.value || confirm('Ersätt det lokala utkastet med överlämningen?')) {
+        prompt.value = handoff.summary; prompt.oninput();
+      }
+    }
+    const handoffPanel = el('details', null, 'client-new-options');
+    handoffPanel.append(el('summary', 'Sparade överlämningar'));
+    let handoffLoaded = false;
+    handoffPanel.ontoggle = () => {
+      if (!handoffPanel.open || handoffLoaded) return;
+      handoffLoaded = true;
+      void call(async () => {
+        const list = await rpc('handoff/list'), choice = select('Överlämning');
+        option(choice, '', 'Välj överlämning');
+        for (const h of list) option(choice, h.id, h.title);
+        const load = button('Granska och använd', () => call(async () => {
+          if (!choice.value) return;
+          const h = await rpc('handoff/read', { id:choice.value });
+          if (prompt.value && !confirm('Ersätt det aktuella utkastet med överlämningen?')) return;
+          prompt.value = h.summary; prompt.oninput();
+          if (has(project, h.projectId)) { project.value = h.projectId; await applyDefaults(); }
+          handoffPanel.open = false; prompt.focus();
+        }));
+        const remove = button('Ta bort', () => call(async () => {
+          if (!choice.value || !confirm('Ta bort den sparade överlämningen?')) return;
+          await rpc('handoff/delete', { id:choice.value }); choice.selectedOptions[0].remove();
+        }));
+        handoffPanel.append(choice, load, remove);
+      });
+    };
+    const context = el('small', '', 'client-muted');
+    const submit = el('button', 'Starta och skicka', 'button client-send'); submit.type = 'submit';
+    const footer = el('div', null, 'client-new-footer');
+    const defaults = el('details', null, 'client-new-options');
+    defaults.append(el('summary', 'Standardval'));
+    const readDefaults = key => { try { return JSON.parse(localStorage.getItem(key) || '{}'); } catch { return {}; } };
+    const globalKey = 'codex-new-defaults', projectKey = () => globalKey + ':' + project.value;
+    const has = (field, value) => [...field.options].some(o => o.value === value);
+    let loadVersion = 0, preparedTreeId = null, submitted = false;
+    function contextUpdate() {
+      const accountName = account.selectedOptions[0]?.textContent || 'Inget konto';
+      const treeName = !write.checked ? 'Skrivskyddad' : tree.value ? tree.selectedOptions[0]?.textContent :
+        'Ny arbetskopia · ' + (base.value || 'projektets utvecklingsgren');
+      context.textContent = [account.value ? accountName : 'Välj konto', treeName].join(' · ');
+      treeLabel.hidden = taskLabel.hidden = !write.checked;
+      baseLabel.hidden = !write.checked || !!tree.value;
+    }
     function trees() {
+      preparedTreeId = null;
       tree.replaceChildren(); option(tree, '', 'Skapa en ny vid start');
       base.replaceChildren(); option(base, '', 'Projektets utvecklingsgren');
-      for (const w of (data()?.worktrees || []).filter(w => w.projectId === project.value && w.branch))
-        option(base, w.branch, w.branch);
       task.replaceChildren(); option(task, '', 'Ingen befintlig uppgift');
+      for (const w of (data()?.worktrees || []).filter(w => w.projectId === project.value)) {
+        if (w.branch) option(base, w.branch, w.branch);
+        if (!w.protected) option(tree, w.id, w.branch || w.path);
+      }
       for (const t of (data()?.tasks || []).filter(t => t.projectId === project.value)) option(task, t.id, t.title);
-      for (const t of (data()?.worktrees || []).filter(t => t.projectId === project.value && !t.protected))
-        option(tree, t.id, t.branch || t.path);
+      contextUpdate();
     }
-    project.onchange = trees; trees();
-    write.onchange = () => { treeLabel.hidden = taskLabel.hidden = !write.checked; baseLabel.hidden = !write.checked || !!tree.value; };
-    tree.onchange = () => { baseLabel.hidden = !write.checked || !!tree.value; };
-    account.onchange = () => call(() => loadModels(account.value || accountChoice()));
-    advanced.append(accountLabel, modelLabel, effortLabel, modeLabel, writeLabel, treeLabel, baseLabel, taskLabel);
-    const submit = el('button', 'Starta och skicka', 'button client-primary'); submit.type = 'submit';
-    const startId = crypto.randomUUID(); let submitted = false, preparedTreeId = null;
+    async function applyDefaults() {
+      const global = readDefaults(globalKey), local = project.value ? readDefaults(projectKey()) : {};
+      const prefs = { ...global, ...local };
+      account.value = has(account, prefs.account) && prefs.account ? prefs.account : accountChoice();
+      write.checked = prefs.writable === true;
+      trees();
+      if (has(base, prefs.base)) base.value = prefs.base;
+      contextUpdate();
+      const version = ++loadVersion;
+      await loadModels(account.value);
+      if (version !== loadVersion) return;
+      if (has(model, prefs.model)) model.value = prefs.model;
+      setEfforts();
+      if (has(effort, prefs.effort)) effort.value = prefs.effort;
+      if (has(mode, prefs.mode)) mode.value = prefs.mode;
+    }
+    function saveDefaults(key) {
+      try {
+        localStorage.setItem(key, JSON.stringify({ account:account.value, model:model.value,
+          effort:effort.value, mode:mode.value, writable:write.checked, base:base.value, ...(key === globalKey ? { project:project.value } : {}) }));
+        notice('Standardval sparade på den här enheten.');
+      } catch { notice('Standardvalen kunde inte sparas.', true); }
+    }
+    defaults.append(button('Spara globalt', () => saveDefaults(globalKey)),
+      button('Spara för projektet', () => { if (project.value) saveDefaults(projectKey()); }));
+    const savedProject = readDefaults(globalKey).project;
+    project.value = has(project, projectId) && projectId ? projectId :
+      has(project, savedProject) ? savedProject : (data()?.projects?.length === 1 ? data().projects[0].id : '');
+    project.onchange = () => { void call(applyDefaults); };
+    account.onchange = () => { ++loadVersion; void call(() => loadModels(account.value)); contextUpdate(); };
+    write.onchange = tree.onchange = base.onchange = contextUpdate;
+    tree.onchange = () => { preparedTreeId = null; contextUpdate(); };
+    base.onchange = () => { preparedTreeId = null; contextUpdate(); };
+    const startId = crypto.randomUUID();
     form.onsubmit = e => {
       e.preventDefault(); if (submitted) return;
       const value = prompt.value.trim();
-      if (!project.value || !value) { notice('Välj projekt och skriv ett meddelande.', true); return; }
+      if (!project.value || !account.value || !value) { notice('Välj projekt och konto samt skriv ett meddelande.', true); return; }
       submitted = true; submit.disabled = true;
       void call(async () => {
         let started;
         try {
           let treeId = write.checked ? tree.value || null : null;
           if (write.checked && !treeId) {
-            preparedTreeId ||= (await rpc('worktree', { projectId: project.value, baseBranch: base.value || null })).id;
+            preparedTreeId ||= (await rpc('worktree', { projectId:project.value, baseBranch:base.value || null })).id;
             treeId = preparedTreeId;
-          }
-          else if (treeId) {
+          } else if (treeId) {
             const chosen = (data()?.worktrees || []).find(t => t.id === treeId);
-            if (chosen && !chosen.registered) treeId = (await rpc('register-tree', { projectId: project.value, path: chosen.path })).id;
+            if (chosen && !chosen.registered) treeId = (await rpc('register-tree', { projectId:project.value, path:chosen.path })).id;
           }
           const modelChoice = model.value || null, effortChoice = effort.value || null, modeChoice = mode.value;
-          started = await rpc('start', { projectId: project.value, worktreeId: treeId, writable: write.checked,
-            taskId: write.checked ? task.value || null : null, title: value.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 100),
-            accountId: account.value || null, model: modelChoice, requestId: startId });
-          const fields = { accountId: started.accountId, threadId: started.thread.id };
+          started = await rpc('start', { projectId:project.value, worktreeId:treeId, writable:write.checked,
+            taskId:write.checked ? task.value || null : null, title:value.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 100),
+            accountId:account.value, model:modelChoice, requestId:startId });
+          const fields = { accountId:started.accountId, threadId:started.thread.id };
           await refresh(); await openThread(fields);
           if ([...model.options].some(o => o.value === modelChoice)) model.value = modelChoice || '';
           setEfforts(); if (effortChoice) effort.value = effortChoice; mode.value = modeChoice; saveSettings();
           if (draftKey(selected) === draftKey(fields)) { input.value = value; saveDraft(); }
-          await rpc('send', { ...fields, text: value, model: modelChoice, effort: effortChoice, mode: modeChoice, requestId: crypto.randomUUID() });
+          await rpc('send', { ...fields, text:value, images:attachments.images, files:attachments.files, model:modelChoice, effort:effortChoice, mode:modeChoice, requestId:crypto.randomUUID() });
           if (draftKey(selected) === draftKey(fields) && input.value === value) { input.value = ''; saveDraft(); }
           try { if (sessionStorage.getItem('codex-new-draft') === value) sessionStorage.removeItem('codex-new-draft'); } catch {}
           await refresh().catch(() => {});
         } catch (error) {
-          if (started) notice(friendly(error) + ' Kontrollera tråden före nytt försök.', true);
-          else notice(friendly(error), true);
+          if (started) notice(friendly(error) + ' Kontrollera konversationen före nytt försök.', true);
           throw error;
         } finally { submitted = false; submit.disabled = false; }
       });
     };
-    form.append(heading, intro, projectLabel, promptLabel, advanced, submit);
-    toolbar.append(form); renderSide(); void call(() => loadModels(accountChoice()));
+    prompt.addEventListener('keydown', e => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
+    });
+    footer.append(defaults, submit);
+    form.append(heading, prompt, previews, attach, controls, options, advanced, handoffPanel, context, footer);
+    toolbar.append(form); renderSide(); void call(applyDefaults); grow(); prompt.focus();
   }
   function putItem(item) {
     if (!item?.id) return;
@@ -793,13 +1075,14 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     queueView = null; editingQueueId = null; ++queueLoading;
     selected = t; visibleItems = 300; restoreDraft(t, version);
     try { localStorage.setItem('codex-client-selected', JSON.stringify({ accountId: t.accountId, threadId: t.threadId })); } catch {}
-    items = new Map(); composer.hidden = true; opening = true;
+    items = new Map(); historyCursor = null; renderedItems.clear(); searchPanel.hidden = true; searchInput.value = ''; composer.hidden = true; opening = true;
     toolbar.replaceChildren(el('p', 'Öppnar konversation…', 'client-muted'));
     history.replaceChildren(); waits.replaceChildren(); requestNodes.clear();
     let r, snapshot;
     try {
-      r = await rpc('read', { accountId: t.accountId, threadId: t.threadId });
+      r = await rpc('read', { accountId: t.accountId, threadId: t.threadId, limit:30 });
       if (version !== selectionVersion) return;
+      historyCursor = r.nextCursor || null;
       for (const turn of r.thread?.turns || []) for (const item of turn.items || []) putItem(item);
       snapshot = await rpc('overview', { accountId: t.accountId, threadId: t.threadId });
     } catch (error) {
@@ -838,13 +1121,12 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     compactButton.dataset.compact = '';
     const actions = el('details', null, 'client-thread-actions');
     actions.append(el('summary', 'Åtgärder'),
-      button('Fäst / lossa', () => {
-        pinned = pinned.includes(t.threadId) ? pinned.filter(x => x !== t.threadId) : [...pinned, t.threadId];
-        localStorage.setItem('codex-client-pins', JSON.stringify(pinned)); renderSide();
-      }),
+      button('Fäst / lossa', () => call(() => pinThread(t,
+        ![...pinned, ...(data()?.preferences?.pinnedThreads || [])].some(x => x === t.threadId || x === threadKey(t))))),
       recoverButton,
       compactButton,
       button('Visa lokal fil', showProjectFile),
+      button('Förbered överlämning', showHandoff),
       ...(meta.worktreeId ? [button('Granska diff', () => call(() => showDiff(meta.worktreeId)))] : []),
       button('Markera oläst', () => call(async () => {
         await rpc('mark-read', { ...selectedFields(), read:false }); await refresh();
@@ -862,7 +1144,10 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         await rpc('archive', selectedFields()); selected = null; composer.hidden = true;
         toolbar.replaceChildren(); history.replaceChildren(); await refresh();
       })));
-    toolbar.replaceChildren(context, actions);
+    toolbar.replaceChildren(context, button('Sök', () => {
+      searchPanel.hidden = !searchPanel.hidden;
+      if (!searchPanel.hidden) { findMessages(); searchInput.focus(); }
+    }), actions);
     composer.hidden = false;
     if (meta.writable) void call(async () => {
       const check = await rpc('release/check', { accountId:t.accountId, threadId:t.threadId });
@@ -874,33 +1159,68 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       })));
     });
     updateContext(); renderHistory(); history.scrollTop = savedScroll(t) ?? history.scrollHeight;
+    const message = new URLSearchParams(location.hash.split('?')[1] || '').get('message');
+    if (message) {
+      if (!items.has(message)) await loadFullHistory();
+      jumpToMessage(message);
+    }
     renderSide(); renderWaits(overview?.pending || []); await loadModels(t.accountId);
     if (version === selectionVersion) restoreSettings(t);
   }
+  async function loadFullHistory() {
+    if (!selected || !historyCursor) return;
+    const fields = selectedFields(), version = selectionVersion;
+    const result = await rpc('read', fields);
+    if (version !== selectionVersion) return;
+    const all = new Map();
+    for (const turn of result.thread?.turns || []) for (const item of turn.items || [])
+      if (item.id) all.set(item.id, item);
+    items = new Map([...all, ...items]); historyCursor = null;
+  }
+  async function loadOlderHistory() {
+    if (!selected || !historyCursor || loadingHistory) return;
+    const fields = selectedFields(), cursor = historyCursor, version = selectionVersion;
+    loadingHistory = true;
+    try {
+      const page = await rpc('read', { ...fields, limit:30, cursor });
+      if (version !== selectionVersion) return;
+      const height = history.scrollHeight, top = history.scrollTop, older = new Map();
+      for (const turn of page.thread?.turns || []) for (const item of turn.items || [])
+        if (item.id && !items.has(item.id)) older.set(item.id, item);
+      items = new Map([...older, ...items]); historyCursor = page.nextCursor || null;
+      visibleItems += older.size; renderHistory(); history.scrollTop = history.scrollHeight - height + top;
+    } finally { loadingHistory = false; }
+  }
   function renderHistory() {
     const atBottom = history.scrollHeight - history.scrollTop - history.clientHeight < 80;
-    const expanded = new Set([...history.querySelectorAll('details[open]')].map(d => d.dataset.item));
     const previousTop = history.scrollTop;
-    history.replaceChildren();
-    const all = [...items.values()];
-    if (all.length > visibleItems) history.append(button('Visa äldre meddelanden', () => {
-      const height = history.scrollHeight; visibleItems += 300; renderHistory();
-      history.scrollTop = history.scrollHeight - height + previousTop;
-    }));
+    const all = [...items.values()], nodes = [];
+    if (all.length > visibleItems) nodes.push(button('Visa äldre meddelanden', () => {
+      const height = history.scrollHeight, top = history.scrollTop;
+      visibleItems += 300; renderHistory(); history.scrollTop = history.scrollHeight - height + top;
+    })); else if (historyCursor) nodes.push(button('Hämta äldre meddelanden', () => call(loadOlderHistory)));
+    const visibleIds = new Set();
     for (const item of all.slice(-visibleItems)) {
+      visibleIds.add(item.id);
+      const cached = renderedItems.get(item.id);
+      if (cached?.item === item) { nodes.push(cached.box); continue; }
+      const expanded = cached?.box.querySelector('details')?.open || false;
       const box = el('article', null, 'client-item');
+      box.dataset.messageId = item.id; box.tabIndex = -1;
       if (item.type === 'userMessage') {
+        box.classList.add('client-user-message');
         box.append(el('strong', 'Du'));
         for (const part of item.content || []) {
-          if (part.type === 'text') box.append(markdown(part.text));
+          if (part.type === 'text') box.append(markdown(part.text, showProjectFile));
           else if (part.type === 'image' && /^data:image\/(png|jpeg|webp|gif);base64,/.test(part.url || '')) {
             const img = el('img'); img.src = part.url; img.alt = 'Bifogad bild'; img.className = 'client-message-image'; box.append(img);
           }
         }
-      } else if (item.type === 'agentMessage') box.append(el('strong', 'Codex'),
-        button('Kopiera text', () => navigator.clipboard.writeText(item.text || '')), markdown(item.text));
-      else {
-        const d = el('details'); d.dataset.item = item.id; d.open = expanded.has(item.id);
+      } else if (item.type === 'agentMessage') {
+        box.classList.add('client-agent-message');
+        box.append(el('strong', 'Codex'), button('Kopiera text', () => navigator.clipboard.writeText(item.text || '')), markdown(item.text, showProjectFile));
+      } else {
+        const d = el('details'); d.dataset.item = item.id; d.open = expanded;
         const title = item.type === 'commandExecution' ? 'Kommando · ' + (item.command || '') :
           item.type === 'fileChange' ? 'Filändringar' : item.type === 'turnDiff' ? 'Diff' :
           item.type === 'turnPlan' ? 'Plan' : item.type || 'Aktivitet';
@@ -914,8 +1234,21 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         }
         box.append(d);
       }
-      history.append(box);
+      box.append(button('Kopiera länk', () => call(async () => {
+        const url = new URL(location.href), params = new URLSearchParams(url.hash.split('?')[1] || '');
+        params.set('message', item.id); url.hash = 'client?' + params;
+        await navigator.clipboard.writeText(url.href);
+      })));
+      renderedItems.set(item.id, { item, box }); nodes.push(box);
     }
+    for (const key of renderedItems.keys()) if (!visibleIds.has(key)) renderedItems.delete(key);
+    // Keep unchanged nodes mounted so selection and open tool details survive streaming.
+    let cursor = history.firstChild;
+    for (const node of nodes) {
+      if (node === cursor) cursor = cursor.nextSibling;
+      else history.insertBefore(node, cursor);
+    }
+    while (cursor) { const next = cursor.nextSibling; cursor.remove(); cursor = next; }
     history.scrollTop = atBottom ? history.scrollHeight : previousTop;
   }
   function renderWaits(requests) {
@@ -989,14 +1322,12 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       e.preventDefault(); void submit();
     }
   });
-  async function addImages(incoming) {
-    const key = draftKey(selected);
-    if (!key) return;
-    const additions = [], fileAdditions = [];
+  async function readAttachments(incoming) {
+    const images = [], files = [];
     for (const f of [...incoming]) {
       if (['image/png','image/jpeg','image/webp','image/gif'].includes(f.type)) {
         if (f.size > 1400000) throw Error('Bilden är för stor');
-        additions.push(await new Promise((resolve, reject) => {
+        images.push(await new Promise((resolve, reject) => {
           const r = new FileReader(); r.onload = () => resolve(r.result); r.onerror = reject; r.readAsDataURL(f);
         }));
       } else {
@@ -1004,12 +1335,18 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
           throw Error('Endast bilder och textfiler upp till tillåten storlek stöds');
         const text = await f.text();
         if (text.includes('\0')) throw Error('Binärfilen stöds inte');
-        fileAdditions.push({ name: f.name.replace(/[^a-zA-Z0-9._ -]/g, '_').slice(0, 120), text });
+        files.push({ name:f.name.replace(/[^a-zA-Z0-9._ -]/g, '_').slice(0, 120), text });
       }
     }
+    return { images, files };
+  }
+  async function addImages(incoming) {
+    const key = draftKey(selected);
+    if (!key) return;
+    const additions = await readAttachments(incoming);
     if (draftKey(selected) !== key) return;
-    if (images.length + additions.length > 4 || files.length + fileAdditions.length > 4) throw Error('För många bilagor');
-    images.push(...additions); files.push(...fileAdditions);
+    if (images.length + additions.images.length > 4 || files.length + additions.files.length > 4) throw Error('För många bilagor');
+    images.push(...additions.images); files.push(...additions.files);
     renderImages(); saveImages(); saveDraft();
   }
   imageInput.onchange = () => call(() => addImages(imageInput.files));
@@ -1021,12 +1358,13 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   composer.addEventListener('drop', e => {
     if (e.dataTransfer?.files.length) { e.preventDefault(); void call(() => addImages(e.dataTransfer.files)); }
   });
+  let pollFailures = 0, pollTimer = null, disposed = false;
   async function poll() {
     if (!host.isConnected || pollBusy) return;
     pollBusy = true;
     try {
       const r = await rpc('events', { epoch, after: sequence });
-      epoch = r.epoch; sequence = r.sequence;
+      pollFailures = 0; epoch = r.epoch; sequence = r.sequence;
       if (r.reset) {
         const current = selected;
         await refresh();
@@ -1036,6 +1374,14 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       let changed = false, refreshNeeded = false;
       for (const e of r.events) {
         const p = e.params || {};
+        if (overview && p.threadId && ['turn/started','turn/completed','item/started','item/completed',
+          'turn/plan/updated','turn/diff/updated'].includes(e.method)) {
+          overview.activity ||= {};
+          overview.activity[p.threadId] = {method:e.method,itemType:p.item?.type || null,observedAt:Date.now()};
+          if (selected?.threadId === p.threadId) updateContext();
+        }
+        if (e.method === 'client/release' && p.id)
+          void observeNotifications([{key:'release:' + p.id,type:'release',route:'#client'}]).catch(() => {});
         if (e.method === 'thread/tokenUsage/updated') {
           if (overview) overview.usage[p.threadId] = p.tokenUsage;
           updateContext();
@@ -1070,7 +1416,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       if (changed) renderHistory();
       if (refreshNeeded) await refresh();
       else if (Date.now() - lastInboxRefresh > 15000) await loadInbox();
-    } catch { /* Retry on the next poll. */ }
+    } catch { pollFailures = Math.min(6, pollFailures + 1); }
     finally { pollBusy = false; }
   }
   void call(async () => {
@@ -1078,19 +1424,35 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     let last;
     try { last = JSON.parse(localStorage.getItem('codex-client-selected') || 'null'); } catch {}
     const params = new URLSearchParams(location.hash.split('?')[1] || '');
-    if (params.has('new')) { newThread(false); return; }
+    if (params.has('new')) { newThread(false, params.get('project') || ''); return; }
     if (params.has('thread')) { await followRoute(); return; }
     const thread = overview.threads.find(t => t.threadId === last?.threadId && t.accountId === last?.accountId && !t.archived);
     if (thread) { setRoute(thread, true); await openThread(thread, false); } else newThread(false);
   });
   history.addEventListener('scroll', () => { if (!opening && selected) saveDraft(); }, { passive: true });
-  const timer = setInterval(() => {
-    if (!host.isConnected) dispose(); else void poll();
-  }, 1000);
+  function schedulePoll(immediate = false) {
+    clearTimeout(pollTimer);
+    if (disposed) return;
+    const running = Object.keys(overview?.turns || {}).length > 0;
+    const delay = pollFailures ? Math.min(60000, 1000 * 2 ** pollFailures) :
+      document.hidden ? 30000 : running ? 1000 : 5000;
+    pollTimer = setTimeout(async () => {
+      if (!host.isConnected) { dispose(); return; }
+      await poll(); schedulePoll();
+    }, immediate ? 0 : delay);
+  }
+  const onVisibility = () => schedulePoll(true);
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('online', onVisibility);
+  schedulePoll(true);
   function dispose() {
-    clearInterval(timer); document.removeEventListener('codex-client-route', onRoute);
+    disposed = true; clearTimeout(pollTimer);
+    document.removeEventListener('keydown', onShortcut);
+    delete document.body.dataset.workspaceText; document.body.classList.remove('workspace-compact');
+    document.removeEventListener('visibilitychange', onVisibility); window.removeEventListener('online', onVisibility);
+    document.removeEventListener('codex-client-route', onRoute);
     document.removeEventListener('codex-client-unmount', dispose);
-    side.remove(); unmountLayout();
+    sideParts?.navigation.destroy(); side.remove(); unmountLayout();
   }
   document.addEventListener('codex-client-unmount', dispose, { once:true });
 }

@@ -43,6 +43,8 @@ async function main() {
     assert.ok(read.thread.turns.length);
     const page = await server.request('thread/turns/list', { threadId, itemsView: 'full', sortDirection: 'asc', limit: 100 });
     assert.ok(page.data.length && page.data[0].items.length);
+    const newest = await server.request('thread/turns/list', { threadId, itemsView: 'full', sortDirection: 'desc', limit: 30 });
+    assert.equal(newest.data[0].id, page.data.at(-1).id);
     const fork = await server.request('thread/fork', { threadId, sandbox: 'read-only', approvalPolicy: 'on-request' });
     assert.notEqual(fork.thread.id, threadId);
     server.close();

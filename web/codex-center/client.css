@@ -203,3 +203,73 @@
   .conversation-workspace .client-thread-actions[open]{position:absolute;right:12px;top:82px;background:var(--panel);padding:10px;border:1px solid var(--line);border-radius:8px;z-index:8}
   .conversation-workspace .client-main:has(.client-new) .client-toolbar{padding:10px 0}
 }
+
+/* Conversation start */
+.conversation-workspace .client-main:has(.client-new) .client-toolbar {
+  align-items:center; justify-content:center;
+}
+.client-new {
+  width:min(100%, 720px); margin:auto; padding:24px 0;
+  display:grid; gap:12px;
+}
+.client-new h2 { font-size:clamp(23px, 3vw, 32px); font-weight:600; letter-spacing:-.035em }
+.client-new textarea {
+  box-sizing:border-box; width:100%; min-height:110px; max-height:280px;
+  resize:vertical; padding:16px; background:var(--panel); line-height:1.5;
+}
+.client-new-controls,.client-new-footer { display:flex; align-items:end; gap:10px; flex-wrap:wrap }
+.client-new-controls label { flex:1 1 160px; min-width:0 }
+.client-new label { color:var(--muted); font-weight:500; font-size:13px }
+.client-new select { width:100%; background:var(--panel); padding:9px; color:var(--text) }
+.client-new-options { color:var(--muted); font-size:13px }
+.client-new-options summary { cursor:pointer; padding:5px 0 }
+.client-new-options[open] label { margin:8px 0; display:grid; gap:4px }
+.client-new-options label[hidden] { display:none!important }
+.client-new-options .client-check { display:flex; align-items:center; gap:5px }
+.client-new-footer { justify-content:space-between; align-items:center }
+.client-new-footer .button { padding:9px 14px }
+.client-new-footer .client-new-options .button { margin:4px 5px 4px 0 }
+.client-new textarea:focus-visible,.client-new select:focus-visible,
+.client-layout button:focus-visible,.client-layout summary:focus-visible {
+  outline:2px solid var(--teal); outline-offset:2px;
+}
+@media(max-width:850px) {
+  .client-new { padding:12px 0; gap:9px }
+  .client-new textarea,.client-new select { font-size:16px }
+  .client-new-controls label { flex-basis:120px }
+}
+.client-history-search { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:8px 0 }
+.client-history-search[hidden] { display:none }
+.client-history-search input { flex:1; min-width:120px }
+.client-history-search small { color:var(--muted) }
+.conversation-workspace .client-user-message {
+  background:var(--panel); border:1px solid var(--line)!important; border-radius:14px;
+  padding:12px 16px; max-width:min(88%, 760px); margin:12px max(0px, calc((100% - 880px)/2)) 12px auto;
+}
+.client-item > button:last-child { opacity:0 }
+.client-item:hover > button:last-child,.client-item:focus-within > button:last-child { opacity:1 }
+@media (prefers-reduced-motion: reduce) {
+  .conversation-workspace *, .conversation-workspace *::before, .conversation-workspace *::after {
+    animation-duration:.01ms!important; transition-duration:.01ms!important; scroll-behavior:auto!important;
+  }
+}
+.client-markdown ul,.client-markdown ol { padding-left:1.6em; margin:.5em 0 }
+.client-markdown blockquote { border-left:2px solid var(--teal); margin:.6em 0; padding-left:12px; color:var(--muted) }
+.client-file-link { border:0; background:none; color:var(--teal); padding:0; cursor:pointer; font:inherit; text-decoration:underline }
+.client-code > small { color:var(--muted) }
+.client-new .client-attach { justify-self:start; display:inline-flex; align-items:center }
+.conversation-workspace[data-workspace-text=small] .client-markdown { font-size:14px }
+.conversation-workspace[data-workspace-text=large] .client-markdown { font-size:18px }
+.workspace-compact .client-item { padding-block:5px!important; margin-block:4px!important }
+.workspace-compact .project-nav-thread { padding-block:4px; min-height:0 }
+.client-palette-list { display:grid; gap:3px; max-height:55vh; overflow:auto; margin:10px 0 }
+.client-palette-list button { display:flex; justify-content:space-between; gap:10px; text-align:left }
+.client-palette-list small { color:var(--muted); font-weight:400 }
+.client-review-dialog { width:min(950px, calc(100vw - 32px)) }
+.client-review-dialog details { margin:10px 0 }
+.client-review-dialog summary { cursor:pointer; overflow-wrap:anywhere }
+.client-review-files { border-top:1px solid var(--line); margin-top:12px }
+.client-patch { background:var(--page); padding:10px; white-space:pre!important }
+.patch-add { color:#9fe0b0; background:#3a805326 }
+.patch-remove { color:#f3a5a5; background:#a43b3b26 }
+.patch-hunk { color:#9cbdf1 }

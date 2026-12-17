@@ -115,6 +115,12 @@ async function main() {
   const evaluate=async expression=>{const r=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
     if(r.exceptionDetails) throw Error(r.exceptionDetails.text); return r.result.value;};
   const wait=async expression=>{for(let i=0;i<300;i++){if(await evaluate(expression).catch(()=>false))return;await sleep(100);}throw Error('GUI_TIMEOUT '+expression+' page='+await evaluate("location.pathname+' '+document.body.innerText.slice(0,1000)+' '+document.querySelector('#notice')?.textContent"));};
+  const screenshot=async name=>{
+    if (!process.env.SCREENSHOT_DIR) return;
+    const shot=await cdp('Page.captureScreenshot',{format:'png'});
+    fs.mkdirSync(process.env.SCREENSHOT_DIR,{recursive:true});
+    fs.writeFileSync(path.join(process.env.SCREENSHOT_DIR,name+'.png'),Buffer.from(shot.data,'base64'));
+  };
   if (process.env.MOBILE_GATEWAY) {
     await wait("!!document.querySelector('#pair-code')?.value");
     assert.equal(await evaluate("location.hash"),'');
@@ -177,10 +183,21 @@ async function main() {
     await evaluate("document.querySelector('#pair-code').value="+JSON.stringify(manual)+"; document.querySelector('#pair-form').requestSubmit()");
     await wait("!!document.querySelector('.client-new')");
   }
+  await wait("!!document.querySelector('.client-new select option[value=test]')");
+  await screenshot(process.env.MOBILE ? 'new-mobile' : 'new-desktop');
+  await evaluate("document.dispatchEvent(new KeyboardEvent('keydown',{key:'k',ctrlKey:true,bubbles:true}))");
+  await wait("!!document.querySelector('.client-palette[open]')");
+  await evaluate("document.querySelector('.client-palette input').value='inkorg'; document.querySelector('.client-palette input').dispatchEvent(new Event('input'))");
+  assert.equal(await evaluate("document.querySelector('.client-palette-list button')?.textContent.includes('Visa inkorg')"),true);
+  await evaluate("document.querySelector('.client-palette').close()");
+  await evaluate("document.querySelector('.project-nav-search').value='Test'; document.querySelector('.project-nav-search').dispatchEvent(new Event('input'))");
+  assert.equal(await evaluate("document.querySelector('.project-nav-group')?.textContent.includes('Test')"),true);
+  await evaluate("document.querySelector('.project-nav-search').value=''; document.querySelector('.project-nav-search').dispatchEvent(new Event('input'))");
   if (process.env.MOBILE) {
     assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"),true);
     await evaluate("document.querySelector('#mobile-menu').click()");
     assert.equal(await evaluate("document.body.classList.contains('mobile-menu-open')"),true);
+    await screenshot('navigation-mobile');
     await evaluate("document.querySelector('#mobile-shade').click()");
     assert.equal(await evaluate("document.body.classList.contains('mobile-menu-open')"),false);
   }
@@ -201,7 +218,19 @@ async function main() {
   app.emit('notification',{method:'item/agentMessage/delta',params:{threadId:thread,turnId:turn,
     itemId:'agent-synthetic',delta:'Jag granskar projektet.'}});
   await wait("document.querySelector('.client-history')?.textContent.includes('Jag granskar projektet.')");
+  await screenshot(process.env.MOBILE ? 'conversation-mobile' : 'conversation-desktop');
+  await evaluate("[...document.querySelectorAll('.client-toolbar button')].find(b=>b.textContent==='Sök').click()");
+  await evaluate("document.querySelector('.client-history-search input').value='granskar'; document.querySelector('.client-history-search input').dispatchEvent(new Event('input'))");
+  assert.equal(await evaluate("document.querySelector('.client-history-search small').textContent"),'1 träffar');
+  await evaluate("[...document.querySelectorAll('.client-history-search button')].find(b=>b.textContent==='Nästa').click(); [...document.querySelectorAll('.client-history-search button')].find(b=>b.textContent==='Stäng').click()");
   assert.equal(await evaluate("document.querySelector('.client-composer').getBoundingClientRect().bottom <= window.innerHeight + 2"),true);
+  if (process.env.SCREENSHOT_DIR && process.env.MOBILE) {
+    await evaluate("document.querySelector('#mobile-menu').click()");
+    await wait("!!document.querySelector('.project-nav-thread')");
+    await screenshot('navigation-mobile-active');
+    await evaluate("document.querySelector('.workspace-mobile-close').click()");
+    await wait("!document.body.classList.contains('mobile-menu-open')");
+  }
   if (process.env.WORKSPACE_SCREENSHOT) {
     const shot=await cdp('Page.captureScreenshot',{format:'png'});
     fs.writeFileSync(process.env.WORKSPACE_SCREENSHOT,Buffer.from(shot.data,'base64'));
@@ -270,8 +299,9 @@ async function main() {
   await evaluate("window.confirm=()=>true; document.querySelector('[data-compact]').click()");
   for(let i=0;i<50&&!app.calls.some(c=>c.method==='thread/compact/start');i++) await sleep(100);
   assert.ok(app.calls.some(c=>c.method==='thread/compact/start'&&c.params.threadId===thread));
-  await wait("[...document.querySelectorAll('.client-thread-list button')].some(b=>b.textContent==='Fäst projekt')");
-  await evaluate("[...document.querySelectorAll('.client-thread-list button')].find(b=>b.textContent==='Fäst projekt').click()");
+  await wait("!!document.querySelector('.project-nav-group-row .project-nav-icon[aria-label^=Projektmeny]')");
+  await evaluate("document.querySelector('.project-nav-group-row .project-nav-icon[aria-label^=Projektmeny]').click()");
+  await wait("(()=>{const b=[...document.querySelectorAll('.project-nav-menu button')].find(b=>b.textContent==='Fäst projekt'); if(!b)return false; b.click();return true})()");
   for(let i=0;i<50&&!projectPinned;i++) await sleep(100);
   assert.equal(projectPinned,true);
   await wait("[...document.querySelectorAll('.client-inbox button')].some(b=>b.getAttribute('aria-label')?.startsWith('Visa inkorg'))");
