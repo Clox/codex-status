@@ -11,3 +11,7 @@ Webbläsarnotiser kräver en säker kontext och webbläsarens eller operativsyst
 Det finns ingen Web Push-prenumeration, pushserver eller leverans när klienten är stängd. Notiser kräver att klienten är öppen och ansluten. Ett framtida pushstöd behöver separata samtycken, säker hantering av prenumerationer och en granskning av externa leverantörer. Notisinnehåll kan synas på låsskärmen enligt enhetens inställningar.
 
 Den befintliga DEV-notisfunktionen i kontrollcentret och skrivbordets systemnotiser har separata inställningar. Om båda aktiveras kan samma händelse visas i båda systemen. Skrivbordets systemnotiser kan fungera när klientfönstret är stängt om tjänsten och brickan körs.
+
+För frivilliga notiser när klientfönstret är stängt finns en separat
+[privat bakgrundstjänst](codex-background-notifications.md) med lokal
+skrivbordsleverans och valfri självhostad ntfy-leverans.
