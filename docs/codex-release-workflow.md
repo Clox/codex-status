@@ -16,3 +16,12 @@ journalctl --user -u codex-status-dev-client.service -u codex-status-dev.service
 ```
 
 CLI-återställning ska göras först när arbetet är vilande. Vid osäker leverans eller okänt körningstillstånd ska användaren granska tillståndet. Aktiveringen återspelar aldrig godkännanden eller startar om osäkra körningar.
+
+## Återhämtning efter växlingsavbrott
+
+Arbetaren journalför ursprunglig release och tidigare rollback innan växling.
+Om arbetaren stannar under aktivering kan användaren begära kontroll från
+releasevyn. En separat återställningsprocess verifierar att föregående release
+är den journalförda ursprungsversionen innan rollback. Avvikande länkar kräver
+manuell granskning. Vid startfel försöker arbetaren återställa ursprungsversionen.
+En redan aktiv notifierare startas om vid byte.

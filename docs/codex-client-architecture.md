@@ -340,3 +340,18 @@ verifierade tillstånd.
 Se [releaseflödet](codex-release-workflow.md),
 [notiserna](codex-browser-notifications.md) och
 [omgångsrapporten](codex-primary-client-round-progress.md).
+
+## Andra omgången
+
+`codex-client-composer` lagrar separata privata utkast och standardval med
+revisioner och storleksgränser. `composer-sync.mjs` jämför revisioner vid
+återbesök och fokus. Köbilagor valideras av samma kod som vanlig sändning.
+Trådspecifika ögonblicksbilder och kompakta händelser begränsar trafiken.
+
+`codex-legacy-history` läser endast registrerade, ID-verifierade rollouts
+i en begränsad arbetstråd. Historikens lokala källa bevisar inget konto.
+Direkt fortsättning kräver att App Server listar samma ID för den
+autentiserade profilen och att arbetskatalogen överensstämmer.
+`codex-center-governance` ansvarar för revisionsskyddad projektstyrning
+och Git-kontroller. [Kravgranskningen](codex-primary-client-requirements.md)
+anger vilka delar som återstår.

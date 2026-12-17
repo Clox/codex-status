@@ -401,3 +401,10 @@ och en filvis granskning. Etapp 12–16 har en grafisk releasebegäran,
 nya kandidaten har inte utförts. Äldre Desktop-trådar visas skrivskyddat och
 kräver manuell överlämning. Se [den nya rapporten](codex-primary-client-round-progress.md)
 för verifieringsnivåer och kvarstående begränsningar.
+
+## Fortsättning efter första checkpoint
+
+Andra omgången granskar varje krav mot faktisk kod och tidigare Git-bas.
+Se [kravmatrisen](codex-primary-client-requirements.md) och
+[omgångsrapporten](codex-primary-client-iteration-2.md) för verifieringsnivåer,
+nya arbetsflöden och kvarstående hinder.

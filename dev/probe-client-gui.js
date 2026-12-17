@@ -282,11 +282,11 @@ async function main() {
   await evaluate("[...document.querySelectorAll('.client-request button')].find(b=>b.textContent==='Neka').click()");
   for(let i=0;i<50&&app.answer?.id!==43;i++) await sleep(100);
   assert.deepEqual(app.answer,{id:43,result:{decision:'decline'}});
-  await evaluate("document.querySelector('.client-composer textarea').value='Fortsätt försiktigt'; [...document.querySelectorAll('.client-composer button')].find(b=>b.textContent==='Ge instruktion').click()");
+  await evaluate("document.querySelector('.client-composer textarea').value='Fortsätt försiktigt'; document.querySelector('.client-composer textarea').dispatchEvent(new Event('input',{bubbles:true})); [...document.querySelectorAll('.client-composer button')].find(b=>b.textContent==='Ge instruktion').click()");
   for(let i=0;i<50&&!app.calls.some(c=>c.method==='turn/steer');i++) await sleep(100);
   assert.ok(app.calls.some(c=>c.method==='turn/steer'&&c.params.expectedTurnId===turn));
   await wait("[...document.querySelectorAll('.client-controls button')].some(b=>b.textContent==='Köa till nästa körning'&&!b.disabled)");
-  await evaluate("document.querySelector('.client-composer textarea').value='Nästa uppgift'; [...document.querySelectorAll('.client-controls button')].find(b=>b.textContent==='Köa till nästa körning').click()");
+  await evaluate("document.querySelector('.client-composer textarea').value='Nästa uppgift'; document.querySelector('.client-composer textarea').dispatchEvent(new Event('input',{bubbles:true})); [...document.querySelectorAll('.client-controls button')].find(b=>b.textContent==='Köa till nästa körning').click()");
   await wait("!!document.querySelector('.client-queue-row')?.textContent.includes('Nästa uppgift')");
   await evaluate("[...document.querySelectorAll('.client-queue-row button')].find(b=>b.textContent==='Redigera').click(); document.querySelector('.client-queue-row textarea').value='Ändrad uppgift'; document.querySelector('.client-queue-row textarea').dispatchEvent(new Event('input')); [...document.querySelectorAll('.client-queue-row button')].find(b=>b.textContent==='Spara ändring').click()");
   await wait("!!document.querySelector('.client-queue-row')?.textContent.includes('Ändrad uppgift')");

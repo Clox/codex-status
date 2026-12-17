@@ -101,7 +101,7 @@ hinder verifierat. F gäller endast det uttryckliga kriteriet i raden.
 | Frågor och godkännanden | B,1 | F | Flervals-/egna svar och uttryckligt beslut för levande begäran. Isolerad GUI och inbox-test. |
 | Resultat och kvitton | B,1,2 | F | Delad lässtatus lagras på servern och visas via båda klienterna. Inbox-test och gateway-prov. |
 | Fel, kvot och granskning | B,1,2 | I | Kategorier och direktlänkar till mål. Kvotindikering beror på rapporterade signaler. |
-| Väntande release | 2 | D | Releasekö och status visas i releasevyn. Verifiera samlad inkorgssignal vid nästa användning. |
+| Väntande release | 2 | F | Förberedda releaser får stabila inkorgskvitton och privata notiser. Inbox-test. |
 | Skydd mot automatiska svar | B,1,2 | F | Inga verkliga godkännanden besvaras av prober. Granskning av testskript och recovery-test. |
 
 ## 9 Konton och kvoter
@@ -112,8 +112,8 @@ hinder verifierat. F gäller endast det uttryckliga kriteriet i raden.
 | Modeller och nivåer | B,1,2 | I | Hämtas per konto och sparas per projekt. Manager- och GUI-test. |
 | Val och parallellitet | B,1 | F | Två syntetiska profiler kör parallellt. Tidigare autentiserat köprov verifierade en profil. |
 | Återautentisering | B,1 | I | Device-code och identitetskontroll finns. Ny verklig inloggning kräver användarens medverkan. |
-| Kvotavbrott | B,1,2 | D | Paus och granskad kontext erbjuds. Verkligt kvotavbrott framkallas inte. |
-| Samma tråd i annat konto | 2 | X | Aktuell App Server har ingen verifierad kontoöverföring. Fyra kontons currentAccountOnly-listor gav 0 träffar mot äldre inventering. |
+| Kvotavbrott | B,1,2 | D | Uttryckliga kvotfel pausar kön och erbjuder granskad kontext. Negativt manager-test. Verkligt kvotavbrott framkallas inte. |
+| Samma tråd i annat konto | 2 | D | Ingen verifierad kontoöverföring. Fyra lokala profilers currentAccountOnly-listor gav 0 träffar mot äldre inventering. |
 | Beständig överlämning | 1,2 | F | Kontextutkast kan granskas och sparas före ny tråd. Handoff-test; ingen automatisk sändning. |
 
 ## 10 Projektstyrning
@@ -189,9 +189,9 @@ hinder verifierat. F gäller endast det uttryckliga kriteriet i raden.
 | Krav | Ursprung | Bedömning | Acceptans och belägg |
 |---|---|---|---|
 | Gruppering | 1 | F | 300 projekt och 12 000 trådar ger komplett gruppering. Modellbenchmark. |
-| Faktisk DOM och start | 1,2 | I | Chrome-prob mäter navigering och rendering. Se separat mätprotokoll. |
+| Faktisk DOM och start | 1,2 | I | Chrome-prob mäter navigering och rendering. Se omgångsrapportens mätvärden och mobilens försämring. |
 | Lång historik och strömning | 1,2 | I | Sidvis läsning och DOM-återanvändning mäts i webbläsare. |
-| CPU och minne i vila | 2 | I | Isolerad Chrome mäter korta intervall. Långvarig verklig användning kräver fortsatt mätning. |
+| CPU och minne i vila | 2 | I | Isolerad Chrome mäter vila och 180 sekunders navigering med strömning. Dygnslång verklig användning kräver fortsatt mätning. |
 | Mobil trafik | 1,2 | I | HTTP-anrop mäts i emulering. Faktisk Tailnet- och mobilradioförbrukning ej mätt. |
 | Databas och inventering | B,1,2 | D | Indexerade uppslag, begränsade historiksidor och arbetstråd för äldre filer. Stora arkiv kan kräva ny filsökning. |
 | Samtidiga klienter | 1,2 | F | Två klienter kan inte skriva över samma revision. Synk- och kötest. |

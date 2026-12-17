@@ -98,3 +98,9 @@ Systemd-status visas under Inställningar → Diagnostik. De befintliga tjänste
 | Release | Förberedelse, explicit aktivering, vänteläge och rollback från datorn | Underhållslås krävs, mobil kan inte aktivera |
 | Notiser | Frivilliga enhetsvisa notiser med filter | Web Push i stängd klient saknas |
 | Mobil | Privat gateway, parkoppling och PWA | Ny version provad i emulering |
+
+## Andra implementationsomgången
+
+[Den detaljerade kravmatrisen](codex-primary-client-requirements.md)
+skiljer ursprungligt stöd, första iterationen och nya ändringar. Där anges
+acceptanskriterier, verifieringsnivå och kvarstående begränsningar per krav.
