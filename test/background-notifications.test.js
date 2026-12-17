@@ -21,7 +21,7 @@ test('only private HTTPS Tailnet origins and authenticated topic configuration a
   for (const addr of ['100.64.0.1','100.127.255.254','fd7a:115c:a1e0::1']) assert.equal(tailnetAddress(addr),true);
   for (const addr of ['127.0.0.1','100.128.0.1','10.0.0.1','2001:db8::1','::1']) assert.equal(tailnetAddress(addr),false);
   assert.throws(()=>config({mobile:{enabled:true,...mobile,token:''}}),/NOTIFY_MOBILE_INVALID/);
-  assert.deepEqual(config({}),{types:['completed','question','approval','interrupted','failed','quota','review','blocked'],desktop:false,mobile:null});
+  assert.deepEqual(config({}),{types:['completed','question','approval','interrupted','failed','quota','review','blocked','release'],desktop:false,mobile:null});
   assert.equal(config({mobile:{enabled:true,...mobile}}).mobile.origin,mobile.origin);
   assert.throws(()=>config({types:['secret']}),/NOTIFY_TYPES_INVALID/);
 });

@@ -42,7 +42,9 @@ systemctl --user enable --now codex-status-dev-notifier.service
 systemctl --user status codex-status-dev-notifier.service
 ```
 
-Stäng av med `systemctl --user disable --now codex-status-dev-notifier.service`. Ändringar i konfigurationen läses vid nästa cykel. Efter releasebyte behöver notifieraren startas om för att läsa den nya koden. Den ingår inte i aktiveringens automatiska omstart.
+Stäng av med `systemctl --user disable --now codex-status-dev-notifier.service`.
+Ändringar i konfigurationen läses vid nästa cykel. Releasearbetaren startar om
+notifieraren om tjänsten var aktiv före bytet. En avstängd tjänst förblir avstängd.
 
 ## Mobilens begränsningar
 

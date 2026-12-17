@@ -41,6 +41,9 @@ elif [[ $selection == rollback && -f $staged/prepared.json ]]; then
   node "$current/bin/codex-client-release.js" verify "$base" "${staged##*/}" >/dev/null
 fi
 systemctl --user stop codex-status-dev-mobile.service codex-status-dev-tray.service codex-status-dev-window.service codex-status-dev.service codex-status-dev-client.service 2>/dev/null || true
+if systemctl --user is-active --quiet codex-status-dev-notifier.service; then
+  systemctl --user stop codex-status-dev-notifier.service
+fi
 if systemctl --user is-active --quiet codex-status-dev-client.service; then
   echo 'Klienttjänsten kunde inte stoppas.' >&2; exit 1
 fi

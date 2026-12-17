@@ -12,3 +12,12 @@ test('inbox separates actionable requests, results, review and acknowledged item
   const review=list.find(i=>i.category==='review'); state.inboxAck[review.key]=42;
   assert.equal(inboxItems(state,new Map([['t','completed']]),pending,store).find(i=>i.key===review.key).acknowledged,true);
 });
+test('prepared releases have stable acknowledgeable notification keys',()=>{
+  const state={threads:{},accounts:[],requestJournal:[],inboxAck:{}};
+  const releases=[{id:'release.abc',commit:'a'.repeat(40),createdAt:42}];
+  const list=inboxItems(state,new Map(),new Map(),{tasks:[],reservations:[]},releases);
+  assert.equal(list[0].notificationType,'release');
+  assert.equal(list[0].target.releaseId,'release.abc');
+  state.inboxAck[list[0].key]=43;
+  assert.equal(inboxItems(state,new Map(),new Map(),{tasks:[],reservations:[]},releases)[0].acknowledged,true);
+});

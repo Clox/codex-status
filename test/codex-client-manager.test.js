@@ -399,3 +399,21 @@ test('handoffs require source ownership and shared drafts never leak in overview
   await m.dispatch({action:'draft/write',...fields,revision:null,text:'private draft'});
   assert.equal((await m.dispatch({action:'overview'})).threads[0].sharedDraft,undefined);
 });
+test('compact event polling excludes other threads content and scoped snapshots reject other accounts',async t=>{
+  const {manager:m}=fixture(t);
+  const a=await m.dispatch({action:'register',name:'A'}),b=await m.dispatch({action:'register',name:'B'});
+  const start=await m.dispatch({action:'start',accountId:a.id,projectId:'test',requestId:'start'});
+  const threadId=start.thread.id, after=m.sequence;
+  m.emitEvent(a.id,'item/agentMessage/delta',{threadId,delta:'selected'});
+  m.emitEvent(b.id,'item/agentMessage/delta',{threadId:'other',delta:'private'});
+  m.emitEvent(b.id,'turn/completed',{threadId:'other',turn:{id:'turn',status:'completed',items:['private']}});
+  const result=await m.dispatch({action:'events',epoch:m.epoch,after,compact:true,accountId:a.id,threadId});
+  assert.equal(result.events.length,2);
+  assert.equal(result.events[0].params.delta,'selected');
+  assert.equal(result.events[1].params.turn.items,undefined);
+  assert.equal(result.sequence,m.sequence);
+  const snapshot=await m.dispatch({action:'overview',accountId:a.id,threadId});
+  assert.equal(snapshot.threads,undefined);
+  await assert.rejects(m.dispatch({action:'overview',accountId:b.id,threadId}),/THREAD_NOT_OWNED/);
+  await assert.rejects(m.dispatch({action:'events',epoch:m.epoch,after,compact:true,accountId:b.id,threadId}),/THREAD_NOT_OWNED/);
+});

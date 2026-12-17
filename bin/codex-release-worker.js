@@ -20,17 +20,20 @@ async function run(base, id, { runCommand = spawnSync, delay = sleep, now = Date
     } finally { unlock(); }
   };
   const active = unit => command('systemctl',['--user','is-active','--quiet',unit]).status === 0;
-  const startServices = mobile => {
+  const startServices = (mobile,notifier) => {
     const launcher = path.join(base,'bin','codex-status-dev');
     return command(launcher,['start']).status === 0 &&
-      (!mobile || command('systemctl',['--user','start','codex-status-dev-mobile.service']).status === 0);
+      (!mobile || command('systemctl',['--user','start','codex-status-dev-mobile.service']).status === 0) &&
+      (!notifier || command('systemctl',['--user','restart','codex-status-dev-notifier.service']).status === 0);
   };
   try {
     const current = linkRelease(base,'current');
     if (!current) throw Error('RELEASE_NOT_CONFIGURED');
     const mobile = active('codex-status-dev-mobile.service');
+    const notifier = active('codex-status-dev-notifier.service');
     const previous=linkRelease(base,'previous');
-    save({originalRelease:path.basename(current),originalPrevious:previous?path.basename(previous):null,originalMobile:mobile});
+    save({originalRelease:path.basename(current),originalPrevious:previous?path.basename(previous):null,
+      originalMobile:mobile,originalNotifier:notifier});
     const deadline = now() + 24*60*60*1000;
     for (;;) {
       if (!beginActivation()) return;
@@ -49,13 +52,13 @@ async function run(base, id, { runCommand = spawnSync, delay = sleep, now = Date
       await delay(15000);
 
     }
-    if (!startServices(mobile)) {
+    if (!startServices(mobile,notifier)) {
       // The switch completed, but the new installation could not start.
       // Use the same guarded switch to restore the previous release.
       const selected = linkRelease(base,'current');
       const rollback = selected !== current && selected &&
         command('/bin/bash',[path.join(selected,'bin','codex-release-activate.sh'),base,'rollback']).status === 0;
-      if (!rollback || linkRelease(base,'current') !== current || !startServices(mobile))
+      if (!rollback || linkRelease(base,'current') !== current || !startServices(mobile,notifier))
         throw Error('RELEASE_ROLLBACK_FAILED');
       throw Error('RELEASE_START_FAILED_ROLLED_BACK');
     }
@@ -89,7 +92,8 @@ async function recover(base,id,{runCommand=spawnSync,now=Date.now}={}) {
         throw Error('RELEASE_RECOVERY_REVIEW');
     }
     if (command(path.join(base,'bin','codex-status-dev'),['start']).status!==0 ||
-        (request.originalMobile && command('systemctl',['--user','start','codex-status-dev-mobile.service']).status!==0))
+        (request.originalMobile && command('systemctl',['--user','start','codex-status-dev-mobile.service']).status!==0) ||
+        (request.originalNotifier && command('systemctl',['--user','restart','codex-status-dev-notifier.service']).status!==0))
       throw Error('RELEASE_START_FAILED');
     save('failed',rolledBack?'RELEASE_INTERRUPTION_ROLLED_BACK':'RELEASE_INTERRUPTION_RESTORED');
   } catch(error) {
