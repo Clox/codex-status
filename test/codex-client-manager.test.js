@@ -434,3 +434,24 @@ test('compact event polling excludes other threads content and scoped snapshots 
   await assert.rejects(m.dispatch({action:'overview',accountId:b.id,threadId}),/THREAD_NOT_OWNED/);
   await assert.rejects(m.dispatch({action:'events',epoch:m.epoch,after,compact:true,accountId:b.id,threadId}),/THREAD_NOT_OWNED/);
 });
+
+test('model capabilities are account-bound and applied to each turn', async t => {
+  const { manager: m, servers } = fixture(t);
+  const a = await m.dispatch({ action: 'register', name: 'A' });
+  await m.server(a.id);
+  const server = servers[0], request = server.request.bind(server);
+  server.request = async (method, params) => {
+    if (method === 'model/list') return params.cursor
+      ? { data: [{ model:'luna', supportedReasoningEfforts:[{reasoningEffort:'xhigh'},{reasoningEffort:'max'}] }] }
+      : { data: [{ model:'other', isDefault:true, supportedReasoningEfforts:[{reasoningEffort:'low'}] }], nextCursor:'next' };
+    return request(method, params);
+  };
+  assert.equal((await m.dispatch({ action:'models', accountId:a.id })).data.length, 2);
+  await assert.rejects(m.dispatch({action:'start',accountId:a.id,projectId:'test',requestId:'bad',
+    model:'other',effort:'max'}), /EFFORT_UNAVAILABLE/);
+  const r = await m.dispatch({action:'start',accountId:a.id,projectId:'test',requestId:'start',model:'luna',effort:'xhigh'});
+  await m.dispatch({action:'send',accountId:a.id,threadId:r.thread.id,text:'Hej',model:'luna',effort:'xhigh',mode:'default',requestId:'send'});
+  const turn = server.calls.find(c => c.method === 'turn/start');
+  assert.equal(turn.params.model, 'luna');
+  assert.equal(turn.params.effort, 'xhigh');
+});

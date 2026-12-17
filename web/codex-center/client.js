@@ -340,7 +340,9 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   const modelField = el('label', 'Modell'), effortField = el('label', 'Resonemang'), modeField = el('label', 'Arbetsläge');
   modelField.append(model); effortField.append(effort); modeField.append(mode);
   const settingsSummary = el('summary', 'Modell och arbetsläge');
-  settings.append(settingsSummary, modelField, effortField, modeField,
+  const settingsPopup = el('div', null, 'client-compose-popup');
+  settings.append(settingsSummary, settingsPopup);
+  settingsPopup.append(modelField, effortField, modeField,
     button('Spara som projektstandard',()=>call(()=>saveSharedPreferences(selected?.projectId, {
       model:model.value || null,effort:effort.value || null,mode:mode.value || null
     }))), button('Konton', showAccounts));
@@ -423,6 +425,9 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     DRAFT_CONFLICT:'Utkastet ändrades på en annan enhet. Hämta det innan du sparar igen.',
     ACTIVE_RESERVATION_REQUIRED:'Arbetskopians reservation är inte längre knuten till denna tråd. Granska samordningen.',
     WORKTREE_PATH_CHANGED:'Arbetskopians sökväg har ändrats. Granska den innan du fortsätter.',
+    MODEL_UNAVAILABLE:'Den valda modellen är inte tillgänglig för kontot.',
+    MODEL_INFO_UNAVAILABLE:'Modellinformationen kunde inte hämtas.',
+    EFFORT_UNAVAILABLE:'Resonemangsnivån stöds inte av modellen.',
     MODE_UNAVAILABLE:'Arbetsläget stöds inte av den här Codex-versionen eller modellen.',
     INVALID_MODE:'Arbetsläget är ogiltigt.',
     QUEUE_CONFLICT:'Kön ändrades på en annan enhet. Hämta den igen och kontrollera ändringen.',
@@ -444,8 +449,11 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     'waiting-input':'Väntar på svar', completed:'Avslutad', interrupted:'Avbruten', failed:'Fel', unknown:'Okänd kontakt' };
   function setEfforts() {
     effort.replaceChildren(); option(effort, '', 'Standardnivå');
-    const m = models.find(x => x.model === model.value) || models.find(x => x.isDefault);
-    for (const e of m?.supportedReasoningEfforts || []) option(effort, e.reasoningEffort, e.reasoningEffort);
+    const m = models.find(x => x.model === model.value);
+    for (const e of m?.supportedReasoningEfforts || []) {
+      const labels = { low:'Låg', medium:'Medel', high:'Hög', xhigh:'Extra High', max:'Max', ultra:'Ultra', persistent:'Persistent' };
+      option(effort, e.reasoningEffort, labels[e.reasoningEffort] || e.reasoningEffort);
+    }
   }
   function updateSettingsSummary() {
     const current = models.find(m => m.model === model.value) || models.find(m => m.isDefault && !m.hidden);
@@ -482,23 +490,35 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   effort.onchange = saveSettings;
   mode.onchange = saveSettings;
   let modelLoad = 0;
+  let modelsReady = false;
   async function loadModels(accountId) {
     const version = ++modelLoad;
-    models = []; model.replaceChildren(); option(model, '', 'Standardmodell'); setEfforts();
-    mode.replaceChildren(); option(mode, 'default', 'Standard'); mode.hidden = true;
+    modelsReady = false;
+    models = []; model.replaceChildren(); setEfforts();
+    mode.replaceChildren(); mode.hidden = true;
     updateSettingsSummary();
-    if (!accountId) return;
+    if (!accountId) { notice('Välj ett konto för att hämta modeller.', true); return; }
     try {
-      const r = await rpc('models', { accountId }); if (version !== modelLoad) return; models = r.data || [];
-      for (const m of models) if (!m.hidden) option(model, m.model, m.displayName || m.model);
-      setEfforts(); updateSettingsSummary();
-      const modes = await rpc('modes', { accountId }).catch(() => null);
+      const r = await rpc('models', { accountId }); if (version !== modelLoad) return;
+      models = (r.data || []).filter(m => !m.hidden);
+      if (!models.length) throw Error('MODEL_INFO_UNAVAILABLE');
+      for (const m of models) option(model, m.model, m.displayName || m.model);
+      model.value = (models.find(m => m.isDefault) || models[0]).model;
+      setEfforts();
+      const modes = await rpc('modes', { accountId });
       if (version !== modelLoad) return;
-      if (modes?.data?.some(m => m.mode === 'plan') && models.some(m => m.isDefault && !m.hidden)) {
-        option(mode, 'plan', 'Planering'); mode.hidden = false;
-        if (selected) restoreSettings(selected);
+      for (const m of modes.data || []) {
+        if (m.mode === 'default' || m.mode === 'plan')
+          option(mode, m.mode, m.mode === 'plan' ? 'Planering' : 'Standard');
       }
-    } catch (e) { notice(friendly(e), true); }
+      mode.hidden = mode.options.length < 2;
+      if (selected) restoreSettings(selected);
+      modelsReady = true; updateSettingsSummary();
+    } catch (e) {
+      if (version !== modelLoad) return;
+      models = []; model.replaceChildren(); effort.replaceChildren(); mode.replaceChildren();
+      notice('Kunde inte hämta modell- eller arbetslägesinformation. Försök igen. ' + friendly(e), true);
+    }
   }
   function accountChoice() {
     return overview?.preferredAccount || (overview?.accounts.length === 1 ? overview.accounts[0].id : '');
@@ -1332,7 +1352,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       const shared=await sharedPreferences(projectId);
       if (version!==loadVersion || project.value!==projectId) return;
       const prefs = { ...global, ...local, ...shared };
-      account.value = has(account, prefs.account) && prefs.account ? prefs.account : accountChoice();
+      account.value = has(account, prefs.account) && prefs.account ? prefs.account : accountChoice() || overview?.accounts[0]?.id || '';
       write.checked = prefs.writable === true;
       trees();
       if (has(base, prefs.base)) base.value = prefs.base;
@@ -1382,10 +1402,12 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
             const chosen = (data()?.worktrees || []).find(t => t.id === treeId);
             if (chosen && !chosen.registered) treeId = (await rpc('register-tree', { projectId:project.value, path:chosen.path })).id;
           }
-          const modelChoice = model.value || null, effortChoice = effort.value || null, modeChoice = mode.value;
+          if (!modelsReady) throw Error('MODEL_INFO_UNAVAILABLE');
+          if (!modelsReady) throw Error('MODEL_INFO_UNAVAILABLE');
+          const modelChoice = model.value || null, effortChoice = effort.value || null, modeChoice = mode.value || 'default';
           started = await rpc('start', { projectId:project.value, worktreeId:treeId, writable:write.checked,
             taskId:write.checked ? task.value || null : null, title:value.replace(/[\x00-\x1f\x7f]/g, ' ').slice(0, 100),
-            accountId:account.value, model:modelChoice, requestId:startId });
+            accountId:account.value, model:modelChoice, effort:effortChoice, mode:modeChoice, requestId:startId });
           const fields = { accountId:started.accountId, threadId:started.thread.id };
           await refresh(); await openThread(fields);
           if ([...model.options].some(o => o.value === modelChoice)) model.value = modelChoice || '';
@@ -1708,6 +1730,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   }
   async function submit(steering = false) {
     if (!selected || submitting) return;
+    if (!steering && !modelsReady) { notice('Modellinformationen är inte tillgänglig. Hämta kontots modeller igen.', true); return; }
     const value = input.value, fields = selectedFields(), sentImages = [...images], sentFiles = [...files];
     if (!value.trim() && !images.length && !files.length) return;
     submitting = true; updateContext();
@@ -1721,7 +1744,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         files = files.filter((file, index) => index >= sentFiles.length || file !== sentFiles[index]);
         imageInput.value = ''; renderImages(); saveImages(); saveDraft();
       }
-    } catch (e) { notice(e.message + ' · Kontrollera trådens status före nytt försök.', true); }
+    } catch (e) { notice(friendly(e) + ' · Kontrollera trådens status före nytt försök.', true); }
     finally { submitting = false; updateContext(); }
   }
   composer.onsubmit = e => { e.preventDefault(); void submit(); };
