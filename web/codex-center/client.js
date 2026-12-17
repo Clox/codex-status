@@ -367,9 +367,13 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     input.style.height = 'auto';
     input.style.height = Math.min(input.scrollHeight, Math.max(90, window.innerHeight * .22)) + 'px';
   }
+  const activityIndicator=el('div',null,'client-working');
+  activityIndicator.hidden=true; activityIndicator.setAttribute('role','status');
+  const workingText=el('span','Arbetar...','client-working-text');
+  activityIndicator.append(el('span',null,'client-working-spinner'),workingText);
   const composerSurface=el('div',null,'client-composer-surface');
   composerSurface.append(input,previews,controls);
-  composer.append(composerSurface, queuePanel, recoveryPanel); main.append(toolbar, searchPanel, history, waits, composer);
+  composer.append(composerSurface, queuePanel, recoveryPanel); main.append(toolbar, searchPanel, history, activityIndicator, waits, composer);
   if (navigationHost) { navigationHost.append(side); shell.classList.add('client-integrated'); } else shell.append(side);
   shell.append(main); host.append(shell);
   const unmountLayout = navigationHost ? mountWorkspaceLayout(host) : () => {};
@@ -528,6 +532,12 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     const label = toolbar.querySelector('[data-run-status]');
     if (!label) return;
     const status = overview?.status?.[selected.threadId], running = Boolean(overview?.turns?.[selected.threadId]);
+    const working=running && ['running','tool'].includes(status);
+    activityIndicator.hidden=!working;
+    const observedType=overview?.activity?.[selected.threadId]?.itemType;
+    const observedCommand=overview?.activity?.[selected.threadId]?.command || '';
+    workingText.textContent=observedType==='commandExecution' ? (/test|pytest|jest|vitest/i.test(observedCommand) ? 'Kör tester...' : 'Kör terminalkommando...') :
+      observedType==='reasoning' ? 'Tänker...' : 'Arbetar...';
     send.disabled = submitting || running || status === 'unknown'; send.hidden = running;
     steer.disabled = submitting || !running || status === 'unknown';
     steer.hidden = interrupt.hidden = !running;
@@ -1588,7 +1598,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     const summary=el('summary'), icon=el('span',null,'client-activity-icon');
     icon.append(glyph(type==='commandExecution'?'terminal':type==='fileChange'||type==='turnDiff'?'file':type==='turnPlan'?'plan':'activity'));
     const title=el('span',null,'client-activity-title');
-    title.append(el('strong',names[type] || 'Aktivitet'));
+    title.append(el('strong',names[type] || ('Händelse · '+(type || 'okänd'))));
     const detail=type==='commandExecution'?item.command:type==='mcpToolCall'?[item.server,item.tool].filter(Boolean).join(' / '):
       type==='webSearch'?item.query:type==='dynamicToolCall'?item.tool:null;
     if (detail) title.append(el('span',String(detail),'client-activity-description'));
@@ -1653,8 +1663,17 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
             const img = el('img'); img.src = part.url; img.alt = 'Bifogad bild'; img.className = 'client-message-image'; box.append(img);
           }
         }
-      } else if (item.type === 'agentMessage') {
+      } else if (item.type === 'plan' || item.type === 'agentMessage') {
         box.classList.add('client-agent-message');
+        const raw=item.text || (Array.isArray(item.content) ? item.content.map(x=>x.text || '').join('\n') : '');
+        const proposed=raw.match(/<proposed_plan>([\s\S]*?)<\/proposed_plan>/);
+        const plan=item.type==='plan' || Boolean(proposed);
+        const body=proposed ? proposed[1].trim() : raw;
+        box.append(el('strong',plan ? 'Codex · Implementationsplan' : 'Codex'),
+          button('Kopiera text',()=>navigator.clipboard.writeText(body)), markdown(body,showProjectFile));
+        if (plan && overview?.status?.[selected?.threadId]==='completed')
+          box.append(button('Implementera planen',()=>{ mode.value='default'; saveSettings(); input.value='Implementera den godkända planen.'; saveDraft(); input.focus(); }));
+
         box.append(el('strong', 'Codex'), button('Kopiera text', () => navigator.clipboard.writeText(item.text || '')), markdown(item.text, showProjectFile));
       } else {
         box.classList.add('client-tool-item');
@@ -1812,7 +1831,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         if (overview && p.threadId && ['turn/started','turn/completed','item/started','item/completed',
           'turn/plan/updated','turn/diff/updated'].includes(e.method)) {
           overview.activity ||= {};
-          overview.activity[p.threadId] = {method:e.method,itemType:p.item?.type || null,observedAt:Date.now()};
+          overview.activity[p.threadId] = {method:e.method,itemType:p.item?.type || null,command:p.item?.command || null,observedAt:Date.now()};
           if (selected?.threadId === p.threadId) updateContext();
         }
         if (e.method === 'client/release' && p.id)

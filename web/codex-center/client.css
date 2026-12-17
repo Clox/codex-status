@@ -460,3 +460,11 @@
 .client-compose-popup label{display:grid;gap:4px}
 .client-compose-popup select{width:100%;max-width:100%}
 .client-compose-popup label:has(select[hidden]){display:none}
+
+.client-working[hidden]{display:none}
+.client-working{display:flex;align-items:center;gap:8px;padding:8px 14px;min-height:32px}
+.client-working-spinner{width:13px;height:13px;border:2px solid var(--line);border-top-color:var(--teal);border-radius:50%;animation:tenki-spin 1s linear infinite}
+.client-working-text{color:var(--muted);background:linear-gradient(100deg,var(--muted) 30%,var(--text) 50%,var(--muted) 70%);background-size:220% 100%;background-clip:text;-webkit-background-clip:text;-webkit-text-fill-color:transparent;animation:tenki-shine 2.4s linear infinite}
+@keyframes tenki-spin{to{transform:rotate(360deg)}}
+@keyframes tenki-shine{from{background-position:110% 0}to{background-position:-110% 0}}
+@media(prefers-reduced-motion:reduce){.client-working-spinner,.client-working-text{animation:none}.client-working-text{-webkit-text-fill-color:var(--muted);background:none}}
