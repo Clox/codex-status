@@ -17,6 +17,7 @@ Skrivningar görs genom den token-skyddade
 | `governance-task-update` | `id`, `revision`, valfria ändringar av titel, beskrivning, prioritet och beroenden |
 | `governance-task-status` | `id`, `status`, valfritt `revision`, `reason`, `confirmation` |
 | `governance-handoff` | `projectId`, `taskId`, `summary`, `nextSteps`, valfritt länkat `threadId` |
+| `governance-handoff-accept` | `id`, `recipientThreadId` för en annan tråd länkad till uppgiften |
 | `governance-test` | `projectId`, valfritt `taskId`, `revision`, `commandLabel`, `result`, valfritt `summary` |
 | `governance-integration` | `projectId`, valfritt `worktreeId`, `targetBranch`, `revision`, `state`, valfritt `note` |
 | `governance-verify-integration` | `projectId`, `revision`, `targetBranch` |
@@ -27,7 +28,7 @@ Skrivningar görs genom den token-skyddade
 revision avvisas vid redigering. Beroenden måste finnas i samma projekt och får
 inte bilda cykler. Reservation stoppas om beroenden återstår eller uppgiften är
 blockerad. Att avsluta en uppgift kräver en väntande granskning och bekräftelsen
-`DONE <id>`. Om granskningen dras tillbaka sparas beslutet.
+`DONE <id>`. Om granskningen dras tillbaka sparas beslutet. Överlämningar sparas som väntande och kan bekräftas av en annan länkad tråd. Bekräftelsen startar ingen körning.
 
 Test-, integrations- och driftsättningskvitton som registreras manuellt är
 märkta `manual-unverified`. Kommandot i ett testkvitto körs aldrig.

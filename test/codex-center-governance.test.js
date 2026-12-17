@@ -73,6 +73,14 @@ test('manual evidence and handovers are project scoped and never executed', t =>
   const handoff = f.action({ type: 'governance-handoff', projectId: 'project', taskId: 'first',
     threadId: 'thread-1', summary: 'Progress', nextSteps: 'Review' });
   assert.equal(readStore(f.store).handoffs[0].id, handoff.id);
+  assert.equal(handoff.status, 'pending');
+  assert.throws(() => f.action({ type: 'governance-handoff-accept', id: handoff.id,
+    recipientThreadId: 'thread-1' }), /HANDOFF_RECIPIENT_NOT_LINKED/);
+  center.linkTaskThread('first', 'thread-2', f.store);
+  const accepted = f.action({ type: 'governance-handoff-accept', id: handoff.id, recipientThreadId: 'thread-2' });
+  assert.equal(accepted.status, 'accepted');
+  assert.throws(() => f.action({ type: 'governance-handoff-accept', id: handoff.id,
+    recipientThreadId: 'thread-2' }), /HANDOFF_NOT_PENDING/);
   assert.throws(() => f.action({ type: 'governance-test', projectId: 'project', taskId: 'missing',
     revision, commandLabel: 'test', result: 'passed' }), /TASK_NOT_FOUND/);
 });
