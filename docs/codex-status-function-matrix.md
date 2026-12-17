@@ -86,3 +86,15 @@ Systemd-status visas under Inställningar → Diagnostik. De befintliga tjänste
 | Självutveckling | Förbered committat HEAD från reserverad arbetskopia | Aktivering kräver separat kommando och ledig klient |
 | Filer och granskning | Spårad textfil, diff mot basgren, arbetskopiestatus | Storleksgränser och spärrade känsliga filformat |
 | Konton | Återautentisering med uttrycklig utloggning, modell- och kvotvisning | Ny interaktiv inloggning behöver verkligt prov |
+
+## Arbetsyta i nästa DEV-kandidat 2026-12-17
+
+| Område | Tillgängligt | Begränsning |
+|---|---|---|
+| Navigation | Projekt, äldre inventering, fästen, status, sökning, sortering och snabbväxling | Äldre trådar öppnas som metadata och kräver granskad ny överlämning |
+| Konversation | Sidvis historik, Markdown, sökning, länkar, utkast och bilagor | Skickade meddelanden redigeras inte |
+| Konton | Kvot, modellval och ny tråd med sammanfattning | Exakt kontoflytt saknar verifierat stöd |
+| Granskning | Filvisa diffar, status, basgren och commits | Endast tillåtna spårade textfiler |
+| Release | Förberedelse, explicit aktivering, vänteläge och rollback från datorn | Underhållslås krävs, mobil kan inte aktivera |
+| Notiser | Frivilliga enhetsvisa notiser med filter | Web Push i stängd klient saknas |
+| Mobil | Privat gateway, parkoppling och PWA | Ny version provad i emulering |

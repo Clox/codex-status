@@ -315,3 +315,28 @@ eller Cmd+Enter skickar när en ny tur får startas.
 Navigering avmonterar den gamla vyn och dess lyssnare. Vid läsfel visas
 en möjlighet att försöka igen. Utkast och bilagor följer fortfarande sina
 tidigare lagrings- och behörighetsregler.
+
+## Arbetsyta och överlämning 2026-12-17
+
+Projektvyn kombinerar klientens trådar med skrivskyddad äldre inventering.
+Poster dedupliceras på tråd-ID. Äldre poster öppnar kontrollcentrets
+detaljvy. En manuellt redigerad sammanfattning kan sparas lokalt och användas
+i en ny tråd. Ingen äldre autentisering eller historik kopieras. För egna
+trådar lagrar `codex-client-handoffs` uttryckligen granskade sammanfattningar
+i klientens privata tillstånd. Den nya tråden skapas och meddelandet skickas
+först på användarens begäran.
+
+Historiken hämtas i omvända protokollsidor och visas kronologiskt. Full
+historik hämtas vid uttrycklig sökning eller en länk till en äldre post.
+Oförändrade DOM-noder behålls vid strömning. Händelsepollning sker tätare
+under körning och glesare i vila eller bakgrund. Efter nätfel används ökande
+väntetid. Aktivitetsuppgifter kommer från observerade protokollhändelser.
+
+`codex-client-files` begränsar filåtkomst och filtrerar även diff/status.
+Granskningsdialogen visar bas, filvisa patchar och commitmetadata. Gamla
+trådars skrivskyddade status och läskvitton förblir separata från klientens
+verifierade tillstånd.
+
+Se [releaseflödet](codex-release-workflow.md),
+[notiserna](codex-browser-notifications.md) och
+[omgångsrapporten](codex-primary-client-round-progress.md).

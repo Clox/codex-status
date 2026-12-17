@@ -389,3 +389,15 @@ Underhållslåset blockerar aktivering vid pågående eller osäkert arbete.
 För återställning när klienten är i vila används samma program med
 `rollback`, följt av `open`. Vid behov startas mobilgatewayen med
 `systemctl --user start codex-status-dev-mobile.service`.
+
+## Fortsättning 2026-12-17
+
+De ursprungliga 16 etappernas historik ovan är bevarad. Den nya omgången
+förbättrar etapp 2–6 med sidvis historik, sökning, kökontroller och en
+projektbaserad startvy. Etapp 7–9 har kontobunden historik och granskad
+sammanfattning för nya trådar. Etapp 10–11 har fortsatt reservationsskydd
+och en filvis granskning. Etapp 12–16 har en grafisk releasebegäran,
+återställningsväg, mobilanpassning och isolerade tester. Aktivering av den
+nya kandidaten har inte utförts. Äldre Desktop-trådar visas skrivskyddat och
+kräver manuell överlämning. Se [den nya rapporten](codex-primary-client-round-progress.md)
+för verifieringsnivåer och kvarstående begränsningar.

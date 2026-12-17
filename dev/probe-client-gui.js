@@ -110,8 +110,8 @@ async function main() {
   const cdp=(method,params={})=>new Promise((resolve,reject)=>{const n=++id;pending.set(n,{resolve,reject});ws.send(JSON.stringify({id:n,method,params}));});
   await cdp('Runtime.enable');
   await cdp('Emulation.setDeviceMetricsOverride', process.env.MOBILE ? {
-    width:390, height:844, deviceScaleFactor:3, mobile:true
-  } : { width:1440, height:900, deviceScaleFactor:1, mobile:false });
+    width:Number(process.env.VIEW_WIDTH) || 390, height:Number(process.env.VIEW_HEIGHT) || 844, deviceScaleFactor:3, mobile:true
+  } : { width:Number(process.env.VIEW_WIDTH) || 1440, height:Number(process.env.VIEW_HEIGHT) || 900, deviceScaleFactor:1, mobile:false });
   const evaluate=async expression=>{const r=await cdp('Runtime.evaluate',{expression,returnByValue:true,awaitPromise:true});
     if(r.exceptionDetails) throw Error(r.exceptionDetails.text); return r.result.value;};
   const wait=async expression=>{for(let i=0;i<300;i++){if(await evaluate(expression).catch(()=>false))return;await sleep(100);}throw Error('GUI_TIMEOUT '+expression+' page='+await evaluate("location.pathname+' '+document.body.innerText.slice(0,1000)+' '+document.querySelector('#notice')?.textContent"));};
