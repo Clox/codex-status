@@ -36,6 +36,16 @@ byggcommit.
 
 ## Verifiering
 
+### Slutkontroll
+
+- Full Node-regression på Linux gav 539 godkända, 0 underkända och ett
+  överhoppat Windows-specifikt test av 540 totalt.
+- GUI-prober passerade på dator, mobil med privat gateway och surfplatta
+  (768 × 1024). Surfplatteprovet anpassades till den smala navigationen efter
+  att dess ursprungliga antagande om en synlig sidopanel upptäckts.
+- Skärmbilderna uppdaterades från slutversionens syntetiska GUI-prov och
+  granskades visuellt. Den nya DEV-kandidaten aktiverades inte.
+
 ### Verkliga data och autentisering
 
 - Läste den aktiva DEV-inventeringen utan att ändra befintliga trådar. Vid

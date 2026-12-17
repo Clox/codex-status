@@ -193,7 +193,8 @@ async function main() {
   await evaluate("document.querySelector('.project-nav-search').value='Test'; document.querySelector('.project-nav-search').dispatchEvent(new Event('input'))");
   assert.equal(await evaluate("document.querySelector('.project-nav-group')?.textContent.includes('Test')"),true);
   await evaluate("document.querySelector('.project-nav-search').value=''; document.querySelector('.project-nav-search').dispatchEvent(new Event('input'))");
-  if (process.env.MOBILE) {
+  const narrowLayout=await evaluate("matchMedia('(max-width: 850px)').matches");
+  if (narrowLayout) {
     assert.equal(await evaluate("document.documentElement.scrollWidth <= window.innerWidth"),true);
     await evaluate("document.querySelector('#mobile-menu').click()");
     assert.equal(await evaluate("document.body.classList.contains('mobile-menu-open')"),true);
@@ -235,7 +236,7 @@ async function main() {
     const shot=await cdp('Page.captureScreenshot',{format:'png'});
     fs.writeFileSync(process.env.WORKSPACE_SCREENSHOT,Buffer.from(shot.data,'base64'));
   }
-  if (!process.env.MOBILE) {
+  if (!narrowLayout) {
     assert.equal(await evaluate("document.elementFromPoint(document.querySelector('.workspace-resize').getBoundingClientRect().left + 3, 100)?.classList.contains('workspace-resize')"),true);
     await cdp('Input.dispatchMouseEvent',{type:'mousePressed',x:298,y:100,button:'left',clickCount:1});
     await cdp('Input.dispatchMouseEvent',{type:'mouseMoved',x:350,y:100,button:'left',buttons:1});
