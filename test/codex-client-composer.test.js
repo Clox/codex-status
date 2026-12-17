@@ -20,6 +20,7 @@ function fixture(t) {
     async initialize() {}
     async request(method,params) {
       calls.push({method,params});
+      if(method==='model/list') return {data:[{model:'test',isDefault:true}]};
       if(method==='account/read') return {account:{type:'chatgpt',email:'test@example.test'}};
       if(method==='account/rateLimits/read') return {ordinaryUsageAllowed:true};
       if(method==='thread/start') return {thread:{id:randomUUID()}};

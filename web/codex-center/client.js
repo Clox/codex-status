@@ -311,12 +311,27 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   imageInput.type = 'file'; imageInput.accept = 'image/png,image/jpeg,image/webp,image/gif,text/*,.js,.ts,.json,.md,.py,.sh,.yaml,.yml,.csv,.txt'; imageInput.setAttribute('aria-label', 'Bifoga bilder eller textfiler'); imageInput.multiple = true;
   const model = select('Modell'), effort = select('Resonemangsnivå');
   const mode = select('Arbetsläge'); option(mode, 'default', 'Standard'); mode.hidden = true;
-  const continuePlan = button('Implementera planen', () => {
-    mode.value = 'default'; saveSettings();
-    if (!input.value.trim()) input.value = 'Implementera den godkända planen.';
-    saveDraft(); input.focus();
-  });
-  continuePlan.hidden = true;
+  let preparingPlan=false;
+  async function preparePlan() {
+    if (!selected || preparingPlan || !modelsReady) return;
+    const fields=selectedFields(), current=overview?.threads?.find(t=>t.threadId===fields.threadId);
+    if (!current || overview?.turns?.[fields.threadId] || overview?.status?.[fields.threadId]!=='completed' ||
+        current.lastMode!=='plan') return;
+    const chosen={model:model.value || null,effort:effort.value || null};
+    if (!current.writable && !confirm('Skapa en separat arbetskopia, ge Codex skrivbehörighet där och starta implementationen i Standard? Ditt utkast bevaras.')) return;
+    preparingPlan=true;
+    try {
+      if (!current.writable) {
+        const tree=await rpc('worktree',{projectId:current.projectId});
+        await rpc('prepare-implementation',{...fields,worktreeId:tree.id});
+      }
+      if (!selected || draftKey(selected)!==draftKey(fields)) { await refresh(); return; }
+      mode.value='default'; saveSettings();
+      await rpc('send',{...fields,text:'Implementera den godkända planen.',...chosen,mode:'default',requestId:crypto.randomUUID()});
+      await refresh();
+    } catch (e) { notice(friendly(e)+' · Kontrollera arbetskopian och status före nytt försök.',true); }
+    finally { preparingPlan=false; }
+  }
   const send = el('button', 'Skicka', 'button client-send'); send.type = 'submit';
   const interrupt = button('Avbryt', () => call(async () => { await rpc('interrupt', selected); }));
   const steer = button('Ge instruktion', () => submit(true));
@@ -348,7 +363,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     }))), button('Konton', showAccounts));
   const attach = el('label', null, 'client-attach'); attach.append(glyph('attach'),el('span','Bifoga'),imageInput);
   send.prepend(glyph('send'));
-  controls.append(attach, settings, el('span', null, 'client-control-spacer'), enqueue, steer, interrupt, send, continuePlan);
+  controls.append(attach, settings, el('span', null, 'client-control-spacer'), enqueue, steer, interrupt, send);
   const previews = el('div', null, 'client-previews');
   function renderImages() {
     previews.replaceChildren();
@@ -370,7 +385,8 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   const activityIndicator=el('div',null,'client-working');
   activityIndicator.hidden=true; activityIndicator.setAttribute('role','status');
   const workingText=el('span','Arbetar...','client-working-text');
-  activityIndicator.append(el('span',null,'client-working-spinner'),workingText);
+  const workingTime=el('small','', 'client-working-time');
+  activityIndicator.append(el('span',null,'client-working-spinner'),workingText,workingTime);
   const composerSurface=el('div',null,'client-composer-surface');
   composerSurface.append(input,previews,controls);
   composer.append(composerSurface, queuePanel, recoveryPanel); main.append(toolbar, searchPanel, history, activityIndicator, waits, composer);
@@ -462,7 +478,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   function updateSettingsSummary() {
     const current = models.find(m => m.model === model.value) || models.find(m => m.isDefault && !m.hidden);
     const name = current?.displayName || current?.model || 'Standardmodell';
-    settingsSummary.textContent = [name, effort.value || 'Standardnivå', mode.value === 'plan' ? 'Planering' : 'Standard'].join(' · ');
+    settingsSummary.textContent = [name, ({max:'Max',xhigh:'Extra High',high:'Hög',medium:'Medel',low:'Låg'})[effort.value] || effort.value || 'Standardnivå', mode.value === 'plan' ? 'Planering' : 'Standard'].join(' · ');
   }
   function saveSettings() {
     updateSettingsSummary();
@@ -527,6 +543,15 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   function accountChoice() {
     return overview?.preferredAccount || (overview?.accounts.length === 1 ? overview.accounts[0].id : '');
   }
+  function formatElapsed(ms) {
+    const seconds=Math.max(0,Math.floor(ms/1000));
+    return Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+  }
+  const elapsedTimer=setInterval(()=>{
+    if (activityIndicator.hidden || !selected || !activityIndicator.isConnected) return;
+    const started=overview?.startedAt?.[selected.threadId];
+    if (started) workingTime.textContent=formatElapsed(Date.now()-started);
+  },1000);
   function updateContext() {
     if (!selected) return;
     const label = toolbar.querySelector('[data-run-status]');
@@ -536,6 +561,8 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     activityIndicator.hidden=!working;
     const observedType=overview?.activity?.[selected.threadId]?.itemType;
     const observedCommand=overview?.activity?.[selected.threadId]?.command || '';
+    const started=overview?.startedAt?.[selected.threadId];
+    workingTime.textContent=working && started ? formatElapsed(Date.now()-started) : '';
     workingText.textContent=observedType==='commandExecution' ? (/test|pytest|jest|vitest/i.test(observedCommand) ? 'Kör tester...' : 'Kör terminalkommando...') :
       observedType==='reasoning' ? 'Tänker...' : 'Arbetar...';
     send.disabled = submitting || running || status === 'unknown'; send.hidden = running;
@@ -545,7 +572,10 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     interrupt.disabled = !running;
     mode.disabled = running || submitting;
     const thread = overview?.threads?.find(t => t.threadId === selected.threadId);
-    continuePlan.hidden = running || status !== 'completed' || thread?.lastMode !== 'plan';
+    const actual=thread?.appliedSettings || thread?.requestedSettings;
+    const applied=toolbar.querySelector('[data-applied-settings]');
+    if (applied) applied.textContent=actual ? [thread?.appliedSettings?'Bekräftad körning':'Begärda inställningar',actual.model,actual.effort || 'Standardnivå',
+      actual.mode==='plan'?'Planering':'Standard',actual.sandbox==='workspaceWrite'?'Skrivbehörighet':'Skrivskyddad'].filter(Boolean).join(' · ') : 'Senaste körningens inställningar är inte verifierade';
     const recover = toolbar.querySelector('[data-recover]');
     if (recover) recover.textContent = status === 'unknown' ? 'Kontrollera och återanslut' : 'Återanslut';
     const compact = toolbar.querySelector('[data-compact]');
@@ -1112,6 +1142,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     document.body.append(dialog); dialog.onclose=()=>dialog.remove(); dialog.showModal();
   }
   async function openLegacy(t, navigate=true) {
+    activityIndicator.hidden=true;
     if (!isCurrent()) return;
     if (navigate) window.history.pushState(null,'','#client?'+new URLSearchParams({legacy:t.threadId,instance:t.instanceId}));
     document.dispatchEvent(new Event('codex-navigation-selected'));
@@ -1186,6 +1217,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     }
   }
   function newThread(navigate = true, projectId = '', handoff = null) {
+    activityIndicator.hidden=true;
     if (!isCurrent()) return;
     if (navigate) {
       setRoute(null);
@@ -1294,7 +1326,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     const updateOptions = () => {
       const current = models.find(m => m.model === model.value) || models.find(m => m.isDefault && !m.hidden);
       optionSummary.textContent = [current?.displayName || current?.model || 'Standardmodell',
-        effort.value || 'Standardnivå', mode.value === 'plan' ? 'Planering' : 'Standard'].join(' · ');
+        ({max:'Max',xhigh:'Extra High',high:'Hög',medium:'Medel',low:'Låg'})[effort.value] || effort.value || 'Standardnivå', mode.value === 'plan' ? 'Planering' : 'Standard'].join(' · ');
     };
     options.append(optionSummary, labeled('Modell', model), labeled('Resonemang', effort), labeled('Arbetsläge', mode));
     options.addEventListener('change', updateOptions);
@@ -1466,7 +1498,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     modelField.append(model); effortField.append(effort); modeField.append(mode);
     const version = ++selectionVersion;
     queueView = null; editingQueueId = null; ++queueLoading;
-    legacySelection=null; selected = t; visibleItems = 300; restoreDraft(t, version);
+    activityIndicator.hidden=true; legacySelection=null; selected = t; visibleItems = 300; restoreDraft(t, version);
     try { localStorage.setItem('codex-client-selected', JSON.stringify({ accountId: t.accountId, threadId: t.threadId })); } catch {}
     items = new Map(); historyCursor = null; renderedItems.clear(); messageCursors.clear(); searchPanel.hidden = true; searchInput.value = ''; composer.hidden = true; opening = true;
     toolbar.replaceChildren(el('p', 'Öppnar konversation…', 'client-muted'));
@@ -1503,6 +1535,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       el('small', [projectName, tree?.branch || (meta.writable ? 'Separat arbetskopia' : 'Skrivskyddad'),
         accountName].filter(Boolean).join(' · ')));
     const runStatus = el('small'); runStatus.dataset.runStatus = ''; context.append(runStatus);
+    const appliedSettings=el('small'); appliedSettings.dataset.appliedSettings=''; context.append(appliedSettings);
     const recoverButton = button('Återanslut', () => call(async () => {
       await rpc('resume', selectedFields()); await openThread(t);
     }));
@@ -1591,7 +1624,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   }
   function activityDetails(item, expanded) {
     const type=item.type, d=el('details',null,'client-activity'); d.dataset.item=item.id; d.open=expanded;
-    const names={commandExecution:'Terminal',fileChange:'Filändringar',turnDiff:'Diff',turnPlan:'Plan',
+    const names={functionCallOutput:'Verktygsresultat',hookPrompt:'Instruktion',subAgentActivity:'Underagent',sleep:'Väntan',enteredReviewMode:'Granskning startad',exitedReviewMode:'Granskning avslutad',contextCompaction:'Kontextkomprimering',commandExecution:'Terminal',fileChange:'Filändringar',turnDiff:'Diff',turnPlan:'Plan',
       mcpToolCall:'MCP-verktyg',dynamicToolCall:'Verktyg',webSearch:'Webbsökning',
       collabAgentToolCall:'Underagent',imageView:'Bildvisning',imageGeneration:'Bildgenerering',
       reasoning:'Resonemang'};
@@ -1671,10 +1704,9 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         const body=proposed ? proposed[1].trim() : raw;
         box.append(el('strong',plan ? 'Codex · Implementationsplan' : 'Codex'),
           button('Kopiera text',()=>navigator.clipboard.writeText(body)), markdown(body,showProjectFile));
-        if (plan && overview?.status?.[selected?.threadId]==='completed')
-          box.append(button('Implementera planen',()=>{ mode.value='default'; saveSettings(); input.value='Implementera den godkända planen.'; saveDraft(); input.focus(); }));
+        if (plan && overview?.status?.[selected?.threadId]==='completed' && overview?.threads?.find(t=>t.threadId===selected?.threadId)?.lastMode==='plan')
+          box.append(button('Implementera planen',()=>void preparePlan()));
 
-        box.append(el('strong', 'Codex'), button('Kopiera text', () => navigator.clipboard.writeText(item.text || '')), markdown(item.text, showProjectFile));
       } else {
         box.classList.add('client-tool-item');
         box.append(activityDetails(item,expanded));
@@ -1818,20 +1850,29 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       }
       const r = await rpc('events', { epoch, after: sequence,compact:true,
         ...(selected?{threadId:selected.threadId,accountId:selected.accountId}:{}) });
-      pollFailures = 0; epoch = r.epoch; sequence = r.sequence;
+      const reconnected=pollFailures>0; pollFailures = 0; epoch = r.epoch; sequence = r.sequence;
       if (r.reset) {
         const current = selected;
         await refresh();
         if (current && draftKey(selected) === draftKey(current)) await openThread(current);
         return;
       }
-      let changed = false, refreshNeeded = false;
+      let changed = false, refreshNeeded = reconnected;
       for (const e of r.events) {
         const p = e.params || {};
+        if (e.method==='thread/settings/updated') {
+          const thread=overview?.threads?.find(t=>t.threadId===p.threadId);
+          if (thread && p.threadSettings) thread.appliedSettings=p.threadSettings;
+          if (selected?.threadId===p.threadId) updateContext();
+        }
         if (overview && p.threadId && ['turn/started','turn/completed','item/started','item/completed',
           'turn/plan/updated','turn/diff/updated'].includes(e.method)) {
           overview.activity ||= {};
-          overview.activity[p.threadId] = {method:e.method,itemType:p.item?.type || null,command:p.item?.command || null,observedAt:Date.now()};
+          const previous=overview.activity[p.threadId];
+          if (e.method==='turn/started' || e.method==='turn/completed' || e.method==='item/started')
+            overview.activity[p.threadId] = {method:e.method,itemType:p.item?.type || null,command:p.item?.command || null,itemId:p.item?.id || null,observedAt:Date.now()};
+          else if (e.method==='item/completed' && previous?.itemId===p.item?.id)
+            overview.activity[p.threadId] = {method:e.method,observedAt:Date.now()};
           if (selected?.threadId === p.threadId) updateContext();
         }
         if (e.method === 'client/release' && p.id)
@@ -1861,6 +1902,10 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         if (e.method === 'turn/plan/updated') {
           putItem({ id: 'plan:' + p.turnId, type: 'turnPlan', plan: p.plan, explanation: p.explanation }); changed = true;
         }
+        if (e.method === 'item/plan/delta') {
+          const old=items.get(p.itemId) || {id:p.itemId,type:'plan',text:''};
+          putItem({...old,text:(old.text || '')+p.delta}); changed=true;
+        }
         if (e.method === 'item/agentMessage/delta') {
           const old = items.get(p.itemId) || { id: p.itemId, type: 'agentMessage', text: '' };
           putItem({ ...old, text: (old.text || '') + p.delta }); changed = true;
@@ -1869,8 +1914,23 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       }
       if (changed) renderHistory();
       if (refreshNeeded) await refresh();
+      if (selected && r.events.some(e=>e.method==='turn/completed' && e.params?.threadId===selected.threadId)) {
+        const fields=selectedFields(), version=selectionVersion;
+        const final=await rpc('read',{...fields,limit:30});
+        if (version===selectionVersion) {
+          for (const turn of final.thread?.turns || []) for (const item of turn.items || []) putItem(item);
+          renderHistory();
+        }
+      }
       else if (Date.now() - lastInboxRefresh > 15000) await loadInbox();
-    } catch { pollFailures = Math.min(6, pollFailures + 1); }
+    } catch {
+      pollFailures = Math.min(6, pollFailures + 1);
+      if (pollFailures===1 && overview) {
+        for (const id of Object.keys(overview.turns || {})) overview.status[id]='unknown';
+        activityIndicator.hidden=true; updateContext(); renderSide();
+        notice('Kontakten med klienten förlorades. Körstatus behöver verifieras.',true);
+      }
+    }
     finally { pollBusy = false; }
   }
   void call(async () => {
@@ -1908,7 +1968,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   window.addEventListener('focus', onVisibility);
   schedulePoll(true);
   function dispose() {
-    disposed = true; ++selectionVersion; ++queueLoading; ++searchGeneration; clearTimeout(pollTimer);
+    disposed = true; clearInterval(elapsedTimer); ++selectionVersion; ++queueLoading; ++searchGeneration; clearTimeout(pollTimer);
     sync.dispose(); clearTimeout(searchTimer);
     document.removeEventListener('keydown', onShortcut);
     delete document.body.dataset.workspaceText; document.body.classList.remove('workspace-compact');

@@ -25,6 +25,7 @@ function fixture(t) {
     async initialize() { return this; }
     async request(method, params) {
       this.calls.push({ method, params });
+      if (method === 'model/list') return {data:[{model:'test',isDefault:true}]};
       if (method === 'account/read') return { account: { type: 'chatgpt', email: 'test@example.test' } };
       if (method === 'account/rateLimits/read') return { ordinaryUsageAllowed: true };
       if (method === 'thread/start') return { thread: { id: require('node:crypto').randomUUID() } };
@@ -46,7 +47,12 @@ test('isolated accounts, explicit selection and durable request deduplication', 
   const { manager: m, servers } = fixture(t);
   const a = await m.dispatch({ action: 'register', name: 'A' });
   const b = await m.dispatch({ action: 'register', name: 'B' });
+  await Promise.all([m.server(a.id),m.server(b.id)]);
+  const requests=servers.map(server=>server.request.bind(server));
+  for (const [i,server] of servers.entries()) server.request=async(method,params)=>
+    method==='model/list' ? {data:[]} : requests[i](method,params);
   await assert.rejects(m.dispatch({ action: 'start', projectId: 'test', requestId: 'start1' }), /ACCOUNT_SELECTION_REQUIRED/);
+  for (const [i,server] of servers.entries()) server.request=requests[i];
   assert.notEqual(servers[0].env.CODEX_HOME, servers[1].env.CODEX_HOME);
   const r = await m.dispatch({ action: 'start', accountId: a.id, projectId: 'test', requestId: 'start2' });
   const fields = { accountId: a.id, threadId: r.thread.id };
@@ -452,6 +458,35 @@ test('model capabilities are account-bound and applied to each turn', async t =>
   const r = await m.dispatch({action:'start',accountId:a.id,projectId:'test',requestId:'start',model:'luna',effort:'xhigh'});
   await m.dispatch({action:'send',accountId:a.id,threadId:r.thread.id,text:'Hej',model:'luna',effort:'xhigh',mode:'default',requestId:'send'});
   const turn = server.calls.find(c => c.method === 'turn/start');
-  assert.equal(turn.params.model, 'luna');
-  assert.equal(turn.params.effort, 'xhigh');
+  assert.equal(turn.params.collaborationMode.settings.model, 'luna');
+  assert.equal(turn.params.collaborationMode.settings.reasoning_effort, 'xhigh');
+  assert.equal(turn.params.sandboxPolicy.type, 'readOnly');
+});
+
+test('plan events, observed settings and guarded implementation preserve the same thread', async t => {
+  const {manager:m,servers}=fixture(t);
+  const a=await m.dispatch({action:'register',name:'A'});
+  const r=await m.dispatch({action:'start',accountId:a.id,projectId:'test',requestId:'start'});
+  const fields={accountId:a.id,threadId:r.thread.id}, server=servers[0];
+  const request=server.request.bind(server);
+  server.request=async(method,params)=>method==='collaborationMode/list'
+    ? {data:[{mode:'plan'},{mode:'default'}]} : request(method,params);
+  await m.dispatch({action:'send',...fields,text:'Plan',model:'test',mode:'plan',requestId:'plan'});
+  server.emit('notification',{method:'item/plan/delta',params:{threadId:r.thread.id,itemId:'plan1',delta:'# Plan'}});
+  server.emit('notification',{method:'item/completed',params:{threadId:r.thread.id,item:{id:'plan1',type:'plan',text:'# Full plan'}}});
+  server.emit('notification',{method:'thread/settings/updated',params:{threadId:r.thread.id,
+    threadSettings:{model:'test',effort:'high',collaborationMode:{mode:'plan'},sandboxPolicy:{type:'readOnly'},approvalPolicy:'on-request'}}});
+  assert.equal(m.live.get(r.thread.id).get('plan1').text,'# Full plan');
+  assert.equal(m.state.threads[r.thread.id].appliedSettings.mode,'plan');
+  await assert.rejects(m.dispatch({action:'prepare-implementation',...fields,worktreeId:'missing'}),/TURN_STATE_REQUIRES_REVIEW/);
+  server.emit('notification',{method:'turn/completed',params:{threadId:r.thread.id,turn:{id:m.turns.get(r.thread.id),status:'completed'}}});
+  const tree=await m.dispatch({action:'worktree',projectId:'test'});
+  await m.dispatch({action:'prepare-implementation',...fields,worktreeId:tree.id});
+  await m.dispatch({action:'send',...fields,text:'Implement',model:'test',mode:'default',requestId:'implement'});
+  const turn=server.calls.filter(c=>c.method==='turn/start').at(-1).params;
+  assert.equal(turn.collaborationMode.mode,'default');
+  assert.equal(turn.collaborationMode.settings.model,'test');
+  assert.equal(turn.sandboxPolicy.type,'workspaceWrite');
+  assert.equal(turn.cwd,m.state.threads[r.thread.id].cwd);
+  assert.equal(m.state.threads[r.thread.id].writable,true);
 });

@@ -8,6 +8,7 @@ process.on('message',()=>{});
 class Fake extends EventEmitter {
   async initialize() {}
   async request(method,p) {
+    if(method==='model/list') return {data:[{model:'test',isDefault:true}]};
     if(method==='account/read') return {account:{type:'chatgpt',email:'test@example.test'}};
     if(method==='thread/start') return {thread:{id:randomUUID()}};
     if(method==='turn/start') {

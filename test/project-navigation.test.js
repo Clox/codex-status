@@ -35,8 +35,8 @@ test('status distinguishes pending, running, unknown, failed and unread', async 
   const { threadBadge } = await load();
   const t = {threadId:'x',completedAt:20,readAt:10};
   assert.equal(threadBadge(t, {pending:[{threadId:'x',method:'item/commandExecution/requestApproval'}]}).kind, 'attention');
-  assert.equal(threadBadge(t, {turns:{x:'turn'}}).kind, 'running');
-  assert.equal(threadBadge(t, {status:{x:'unknown'}}).text, 'Okänd status');
+  assert.equal(threadBadge(t, {turns:{x:'turn'},status:{x:'running'}}).kind, 'running');
+  assert.equal(threadBadge(t, {turns:{x:'turn'},status:{x:'unknown'}}).text, 'Okänd status');
   assert.equal(threadBadge(t, {status:{x:'failed'}}).kind, 'failed');
   assert.equal(threadBadge(t, {}).kind, 'unread');
   assert.equal(threadBadge({...t,readAt:20}, {}), null);

@@ -49,7 +49,10 @@ export function createBadgeLookup(overview = {}) {
     const state = overview.status?.[t.threadId];
     if (pending.has(t.threadId)) return { text:pending.get(t.threadId), kind:'attention' };
     if (labels[state]) return { text:labels[state], kind:state === 'failed' ? 'failed' : 'attention' };
-    if (overview.turns?.[t.threadId] || state === 'running') return { text:'Arbetar', kind:'running' };
+    if (overview.turns?.[t.threadId] && ['running','tool'].includes(state)) return { text:'Arbetar', kind:'running' };
+    if (state==='interrupted') return {text:'Avbruten',kind:'attention'};
+    if (state==='completed') return {text:'Avslutad',kind:'unread'};
+    if (state==='queued') return {text:'Köad',kind:'attention'};
     if (t.completedAt > (t.readAt || 0)) return { text:'Oläst', kind:'unread' };
     return null;
   };
@@ -202,7 +205,14 @@ export function mountProjectNavigation(host, callbacks) {
         const title = t.title || t.threadId.slice(0, 12); b.title = title;
         b.append(node('span', 'project-nav-name', title));
         const badge = badgeFor(t);
-        if (badge) { const status = node('span', 'project-nav-status ' + badge.kind, badge.text); b.append(status); }
+        if (badge) {
+          const status=node('span','project-nav-status '+badge.kind,badge.text);
+          if (badge.kind==='running' && !t.legacy) {
+            const spinner=node('span','project-nav-working'); spinner.setAttribute('aria-hidden','true');
+            status.prepend(spinner);
+          }
+          b.append(status);
+        }
         b.onclick = () => callbacks.open(t);
         const isPinned = (args.pinned || []).includes(threadKey(t)) || (args.pinned || []).includes(t.threadId);
         const entries = [[isPinned ? 'Lossa konversation' : 'Fäst konversation', () => callbacks.pinThread(t, !isPinned)],
