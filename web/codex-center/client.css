@@ -273,3 +273,6 @@
 .patch-add { color:#9fe0b0; background:#3a805326 }
 .patch-remove { color:#f3a5a5; background:#a43b3b26 }
 .patch-hunk { color:#9cbdf1 }
+@media(max-width:850px) {
+  .ops.conversation-workspace .main { height:calc(var(--workspace-viewport-height, 100dvh) - 45px) }
+}

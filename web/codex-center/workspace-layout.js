@@ -48,9 +48,20 @@ export function mountWorkspaceLayout(host) {
     width = e.key === 'Home' ? 240 : e.key === 'End' ? 440 : width + (e.key === 'ArrowLeft' ? -20 : 20);
     apply(); save('width', width);
   };
+  const viewport = window.visualViewport;
+  const syncViewport = () => {
+    if (viewport && window.matchMedia('(max-width: 850px)').matches && viewport.scale === 1 &&
+        window.innerHeight - viewport.height > 80) {
+      body.style.setProperty('--workspace-viewport-height', Math.round(viewport.height) + 'px');
+    } else body.style.removeProperty('--workspace-viewport-height');
+  };
+  viewport?.addEventListener('resize', syncViewport); window.addEventListener('resize', syncViewport);
+  syncViewport();
   header.prepend(toggle); sidebar.append(handle); apply();
   return () => {
-    finish(); toggle.remove(); handle.remove(); mobileClose.remove();
+    finish(); toggle.remove(); handle.remove();
+    viewport?.removeEventListener('resize', syncViewport); window.removeEventListener('resize', syncViewport);
+    body.style.removeProperty('--workspace-viewport-height'); mobileClose.remove();
     body.classList.remove('workspace-sidebar-collapsed');
     body.style.removeProperty('--workspace-sidebar-width');
   };

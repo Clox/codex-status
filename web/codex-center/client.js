@@ -231,7 +231,8 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   const settings = el('details', null, 'client-compose-settings');
   const modelField = el('label', 'Modell'), effortField = el('label', 'Resonemang'), modeField = el('label', 'Arbetsläge');
   modelField.append(model); effortField.append(effort); modeField.append(mode);
-  settings.append(el('summary', 'Modell och arbetsläge'), modelField, effortField, modeField,
+  const settingsSummary = el('summary', 'Modell och arbetsläge');
+  settings.append(settingsSummary, modelField, effortField, modeField,
     button('Konton', showAccounts));
   const attach = el('label', 'Bifoga', 'client-attach'); attach.append(imageInput);
   controls.append(attach, settings, el('span', null, 'client-control-spacer'), enqueue, steer, interrupt, send, continuePlan);
@@ -340,7 +341,13 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     const m = models.find(x => x.model === model.value) || models.find(x => x.isDefault);
     for (const e of m?.supportedReasoningEfforts || []) option(effort, e.reasoningEffort, e.reasoningEffort);
   }
+  function updateSettingsSummary() {
+    const current = models.find(m => m.model === model.value) || models.find(m => m.isDefault && !m.hidden);
+    const name = current?.displayName || current?.model || 'Standardmodell';
+    settingsSummary.textContent = [name, effort.value || 'Standardnivå', mode.value === 'plan' ? 'Planering' : 'Standard'].join(' · ');
+  }
   function saveSettings() {
+    updateSettingsSummary();
     if (!selected) return;
     try { localStorage.setItem('codex-settings:' + draftKey(selected), JSON.stringify({ model: model.value, effort: effort.value, mode: mode.value })); } catch {}
   }
@@ -351,6 +358,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       setEfforts();
       if ([...effort.options].some(o => o.value === value.effort)) effort.value = value.effort;
       if ([...mode.options].some(o => o.value === value.mode)) mode.value = value.mode;
+      updateSettingsSummary();
     } catch {}
   }
   model.onchange = () => { setEfforts(); saveSettings(); };
@@ -361,11 +369,12 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     const version = ++modelLoad;
     models = []; model.replaceChildren(); option(model, '', 'Standardmodell'); setEfforts();
     mode.replaceChildren(); option(mode, 'default', 'Standard'); mode.hidden = true;
+    updateSettingsSummary();
     if (!accountId) return;
     try {
       const r = await rpc('models', { accountId }); if (version !== modelLoad) return; models = r.data || [];
       for (const m of models) if (!m.hidden) option(model, m.model, m.displayName || m.model);
-      setEfforts();
+      setEfforts(); updateSettingsSummary();
       const modes = await rpc('modes', { accountId }).catch(() => null);
       if (version !== modelLoad) return;
       if (modes?.data?.some(m => m.mode === 'plan') && models.some(m => m.isDefault && !m.hidden)) {
@@ -934,8 +943,14 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     const task = select('Utvecklingsuppgift'), taskLabel = labeled('Koppla till uppgift', task);
     const advanced = el('details', null, 'client-new-options');
     advanced.append(el('summary', 'Arbetskopia och behörigheter'), writeLabel, treeLabel, baseLabel, taskLabel);
-    const options = el('details', null, 'client-new-options');
-    options.append(el('summary', 'Modell och arbetsläge'), labeled('Modell', model), labeled('Resonemang', effort), labeled('Arbetsläge', mode));
+    const options = el('details', null, 'client-new-options'), optionSummary = el('summary', 'Modell och arbetsläge');
+    const updateOptions = () => {
+      const current = models.find(m => m.model === model.value) || models.find(m => m.isDefault && !m.hidden);
+      optionSummary.textContent = [current?.displayName || current?.model || 'Standardmodell',
+        effort.value || 'Standardnivå', mode.value === 'plan' ? 'Planering' : 'Standard'].join(' · ');
+    };
+    options.append(optionSummary, labeled('Modell', model), labeled('Resonemang', effort), labeled('Arbetsläge', mode));
+    options.addEventListener('change', updateOptions);
     const controls = el('div', null, 'client-new-controls');
     controls.append(labeled('Projekt', project), labeled('Konto', account));
     if (handoff) {
@@ -980,7 +995,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     function contextUpdate() {
       const accountName = account.selectedOptions[0]?.textContent || 'Inget konto';
       const treeName = !write.checked ? 'Skrivskyddad' : tree.value ? tree.selectedOptions[0]?.textContent :
-        'Ny arbetskopia · ' + (base.value || 'projektets utvecklingsgren');
+        'Ny arbetskopia · ' + (base.value || data()?.projects.find(p => p.id === project.value)?.developmentBranch || 'HEAD');
       context.textContent = [account.value ? accountName : 'Välj konto', treeName].join(' · ');
       treeLabel.hidden = taskLabel.hidden = !write.checked;
       baseLabel.hidden = !write.checked || !!tree.value;
@@ -1012,6 +1027,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       setEfforts();
       if (has(effort, prefs.effort)) effort.value = prefs.effort;
       if (has(mode, prefs.mode)) mode.value = prefs.mode;
+      updateOptions();
     }
     function saveDefaults(key) {
       try {
@@ -1026,7 +1042,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     project.value = has(project, projectId) && projectId ? projectId :
       has(project, savedProject) ? savedProject : (data()?.projects?.length === 1 ? data().projects[0].id : '');
     project.onchange = () => { void call(applyDefaults); };
-    account.onchange = () => { ++loadVersion; void call(() => loadModels(account.value)); contextUpdate(); };
+    account.onchange = () => { ++loadVersion; void call(async () => { await loadModels(account.value); updateOptions(); }); contextUpdate(); };
     write.onchange = tree.onchange = base.onchange = contextUpdate;
     tree.onchange = () => { preparedTreeId = null; contextUpdate(); };
     base.onchange = () => { preparedTreeId = null; contextUpdate(); };
