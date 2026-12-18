@@ -123,7 +123,9 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   let overview = null, selected = null, epoch = null, sequence = 0, items = new Map(), active = false, disposed=false;
   const isCurrent=()=>!disposed && host.isConnected && ['', 'client'].includes(location.hash.slice(1).split('?')[0]);
   let legacySelection=null;
-  let visibleItems = 300, historyCursor = null, loadingHistory = false;
+  const historyPageSize = 300;
+  const readItems = (fields, cursor) => rpc('read', { ...fields, itemLimit:historyPageSize, ...(cursor ? {cursor} : {}) });
+  let visibleItems = historyPageSize, historyCursor = null, loadingHistory = null;
   let models = [], images = [], files = [], pollBusy = false, selectionVersion = 0, pending = [], threadFloor = 0, opening = false, submitting = false;
   const accountInfo = new Map(), accountModels = new Map(), loginInfo = new Map(), requestNodes = new Map();
   let sideParts = null, accountDialog = null, inboxDialog = null, inboxPage = null, queueView = null, threadSearch = '';
@@ -179,10 +181,10 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
   function saveDraft() {
     if (!selected) return;
     const key = draftKey(selected);
-    scrollPositions.set(key, history.scrollTop);
+    if (history.childElementCount) scrollPositions.set(key, history.scrollTop);
     try {
       localStorage.setItem('codex-draft-text:' + key, input.value);
-      localStorage.setItem('codex-draft-scroll:' + key, String(history.scrollTop));
+      if (history.childElementCount) localStorage.setItem('codex-draft-scroll:' + key, String(history.scrollTop));
     } catch { notice('Utkastet kunde inte sparas lokalt.', true); }
     if (syncScope?.threadId===selected.threadId && syncScope?.accountId===selected.accountId) sync.update(draftValue());
   }
@@ -255,13 +257,26 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     if (!selected || !result.itemId) return;
     const fields=selectedFields(), version=selectionVersion;
     if (!items.has(result.itemId)) {
-      const page=await rpc('read',{...fields,limit:30,cursor:result.turnCursor});
+      // Search results and older bookmarks use turn cursors. New links to
+      // paged messages use item cursors, which are a different opaque format.
+      const cursor = result.turnCursor;
+      let page;
+      try {
+        page = cursor?.startsWith('items:') ? await readItems(fields, cursor.slice(6)) :
+          await rpc('read', { ...fields, limit:1, cursor });
+      } catch (error) {
+        if (version !== selectionVersion) return;
+        if (error.message !== 'APP_SERVER_RESPONSE_TOO_LARGE') throw error;
+      }
       if (version!==selectionVersion) return;
       const found=new Map();
-      for (const turn of page.thread?.turns || []) for (const item of turn.items || [])
-        if (item.id) {found.set(item.id,item);messageCursors.set(item.id,result.turnCursor);}
-      if (!found.has(result.itemId)) throw Error('Meddelandet kunde inte hämtas.');
-      items=new Map([...found,...items]);
+      for (const turn of page?.thread?.turns || []) for (const item of turn.items || [])
+        if (item.id) {found.set(item.id,item);messageCursors.set(item.id,cursor);}
+      if (!found.has(result.itemId)) {
+        await loadFullHistory(result.itemId);
+        if (version !== selectionVersion) return;
+        if (!items.has(result.itemId)) throw Error('HISTORY_MESSAGE_MISSING');
+      } else items=new Map([...found,...items]);
       visibleItems=Math.max(visibleItems,items.size);
       renderHistory();
     }
@@ -417,7 +432,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
         if (params.get('message')) {
           if (!items.has(params.get('message'))) {
             if (params.get('cursor')) await openSearchResult({itemId:params.get('message'),turnCursor:params.get('cursor')});
-            else await loadFullHistory();
+            else await loadFullHistory(params.get('message'));
           }
           jumpToMessage(params.get('message'));
         }
@@ -441,6 +456,9 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     WORKTREE_RESERVED:'Arbetskopian används redan av ett annat arbete.',
     WORKTREE_PROTECTED:'Den här arbetskopian är skyddad. Skapa en ny.',
     REQUEST_ALREADY_SENT:'Begäran kan redan ha skickats. Kontrollera konversationslistan.',
+    APP_SERVER_RESPONSE_TOO_LARGE:'En enskild post är för stor för att visas. Övriga konversationer är fortfarande tillgängliga.',
+    HISTORY_PAGE_INVALID:'Historiken kunde inte läsas. Försök igen.',
+    HISTORY_MESSAGE_MISSING:'Meddelandet kunde inte hittas i historiken.',
     CLIENT_SERVICE_UNAVAILABLE:'Codex-tjänsten är inte tillgänglig just nu.',
     DRAFT_CONFLICT:'Utkastet ändrades på en annan enhet. Hämta det innan du sparar igen.',
     ACTIVE_RESERVATION_REQUIRED:'Arbetskopians reservation är inte längre knuten till denna tråd. Granska samordningen.',
@@ -1521,14 +1539,14 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     modelField.append(model); effortField.append(effort); modeField.append(mode);
     const version = ++selectionVersion;
     queueView = null; editingQueueId = null; ++queueLoading;
-    activityIndicator.hidden=true; legacySelection=null; selected = t; visibleItems = 300; restoreDraft(t, version);
+    activityIndicator.hidden=true; legacySelection=null; selected = t; visibleItems = historyPageSize; restoreDraft(t, version);
     try { localStorage.setItem('codex-client-selected', JSON.stringify({ accountId: t.accountId, threadId: t.threadId })); } catch {}
     items = new Map(); historyCursor = null; renderedItems.clear(); messageCursors.clear(); searchPanel.hidden = true; searchInput.value = ''; composer.hidden = true; opening = true;
     toolbar.replaceChildren(el('p', 'Öppnar konversation…', 'client-muted'));
     history.replaceChildren(); waits.replaceChildren(); requestNodes.clear();
     let r, snapshot;
     try {
-      r = await rpc('read', { accountId: t.accountId, threadId: t.threadId, limit:30 });
+      r = await readItems({ accountId: t.accountId, threadId: t.threadId });
       if (version !== selectionVersion) return;
       historyCursor = r.nextCursor || null;
       for (const turn of r.thread?.turns || []) for (const item of turn.items || []) putItem(item);
@@ -1541,7 +1559,11 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       throw error;
     }
     if (version !== selectionVersion) return;
-    for (const item of snapshot.live?.[t.threadId] || []) putItem(item);
+    // The live cache can extend further back than the first saved page.
+    // Do not append those older events after the latest answer.
+    const live = snapshot.live?.[t.threadId] || [];
+    const overlap = live.findIndex(item => items.has(item.id));
+    for (const item of live.slice(Math.max(0, overlap))) putItem(item);
     threadFloor = snapshot.sequence; opening = false;
     await rpc('mark-read', { accountId: t.accountId, threadId: t.threadId });
     await Promise.all([loadQueue(), loadInbox()]);
@@ -1614,36 +1636,57 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     if (message) {
       const cursor=new URLSearchParams(location.hash.split('?')[1] || '').get('cursor');
       if (!items.has(message)) {
-        if (cursor) await openSearchResult({itemId:message,turnCursor:cursor}); else await loadFullHistory();
+        if (cursor) await openSearchResult({itemId:message,turnCursor:cursor}); else await loadFullHistory(message);
+        if (version !== selectionVersion) return;
       }
       jumpToMessage(message);
     }
     renderSide(); renderWaits(overview?.pending || []); await loadModels(t.accountId);
     if (version === selectionVersion) restoreSettings(t);
   }
-  async function loadFullHistory() {
-    if (!selected || !historyCursor) return;
-    const fields = selectedFields(), version = selectionVersion;
-    const result = await rpc('read', fields);
-    if (version !== selectionVersion) return;
-    const all = new Map();
-    for (const turn of result.thread?.turns || []) for (const item of turn.items || [])
-      if (item.id) all.set(item.id, item);
-    items = new Map([...all, ...items]); historyCursor = null;
+  async function loadFullHistory(untilId) {
+    const version = selectionVersion;
+    while (selected && version === selectionVersion && historyCursor && !items.has(untilId)) {
+      await fetchOlderPage();
+    }
   }
-  async function loadOlderHistory() {
-    if (!selected || !historyCursor || loadingHistory) return;
+  function fetchOlderPage() {
     const fields = selectedFields(), cursor = historyCursor, version = selectionVersion;
-    loadingHistory = true;
+    if (loadingHistory?.version === version) return loadingHistory.promise;
+    const promise = readItems(fields, cursor).then(page => {
+      if (version !== selectionVersion || !selected) return 0;
+      const older = new Map();
+      for (const turn of page.thread?.turns || []) for (const item of turn.items || []) {
+        if (!item.id) continue;
+        older.set(item.id, item);
+        messageCursors.set(item.id, 'items:' + cursor);
+      }
+      const before = items.size;
+      items = new Map([...older, ...items]);
+      historyCursor = page.nextCursor || null;
+      return items.size - before;
+    }).finally(() => {
+      if (loadingHistory?.version === version) loadingHistory = null;
+    });
+    loadingHistory = {version, promise};
+    return promise;
+  }
+  async function loadOlderHistory(control) {
+    if (!selected || !historyCursor || control.disabled) return;
+    const version = selectionVersion;
+    control.disabled = true;
+    control.textContent = 'Hämtar äldre meddelanden…';
     try {
-      const page = await rpc('read', { ...fields, limit:30, cursor });
-      if (version !== selectionVersion) return;
-      const height = history.scrollHeight, top = history.scrollTop, older = new Map();
-      for (const turn of page.thread?.turns || []) for (const item of turn.items || [])
-        if (item.id && !items.has(item.id)) {older.set(item.id,item);messageCursors.set(item.id,cursor);}
-      items = new Map([...older, ...items]); historyCursor = page.nextCursor || null;
-      visibleItems += older.size; renderHistory(); history.scrollTop = history.scrollHeight - height + top;
-    } finally { loadingHistory = false; }
+      const count = await fetchOlderPage();
+      if (version !== selectionVersion || !selected) return;
+      const height = history.scrollHeight, top = history.scrollTop;
+      visibleItems += count;
+      renderHistory();
+      history.scrollTop = history.scrollHeight - height + top;
+    } finally {
+      control.disabled = false;
+      control.textContent = 'Hämta äldre meddelanden';
+    }
   }
   function activityDetails(item, expanded) {
     const type=item.type, d=el('details',null,'client-activity'); d.dataset.item=item.id; d.open=expanded;
@@ -1701,7 +1744,10 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
     if (all.length > visibleItems) nodes.push(button('Visa äldre meddelanden', () => {
       const height = history.scrollHeight, top = history.scrollTop;
       visibleItems += 300; renderHistory(); history.scrollTop = history.scrollHeight - height + top;
-    })); else if (historyCursor) nodes.push(button('Hämta äldre meddelanden', () => call(loadOlderHistory)));
+    })); else if (historyCursor) nodes.push(button('Hämta äldre meddelanden', event => {
+      const control = event.currentTarget;
+      void call(() => loadOlderHistory(control));
+    }));
     const visibleIds = new Set();
     for (const item of all.slice(-visibleItems)) {
       visibleIds.add(item.id);
@@ -1939,7 +1985,7 @@ export function mountClient(host, { request, data, notice, navigationHost }) {
       if (refreshNeeded) await refresh();
       if (selected && r.events.some(e=>e.method==='turn/completed' && e.params?.threadId===selected.threadId)) {
         const fields=selectedFields(), version=selectionVersion;
-        const final=await rpc('read',{...fields,limit:30});
+        const final=await readItems(fields);
         if (version===selectionVersion) {
           for (const turn of final.thread?.turns || []) for (const item of turn.items || []) putItem(item);
           renderHistory();

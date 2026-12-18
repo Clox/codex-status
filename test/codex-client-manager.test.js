@@ -519,3 +519,38 @@ test('multiline plan titles and failed resume reuse one checkout and reservation
   assert.equal(store.tasks.filter(w=>w.id===prep.taskId).length,1);
   assert.equal(m.state.threads[r.thread.id].writable,true);
 });
+
+test('item paging is scoped and resume and fork never request a full transcript', async t => {
+  const {manager:m,servers} = fixture(t);
+  const a = await m.dispatch({action:'register',name:'A'});
+  const b = await m.dispatch({action:'register',name:'B'});
+  const start = await m.dispatch({action:'start',accountId:a.id,projectId:'test',requestId:'start'});
+  const fields = {accountId:a.id,threadId:start.thread.id};
+  const server = servers[0], request = server.request.bind(server);
+  server.request = async (method,params) => {
+    if (method === 'thread/read') {
+      assert.equal(params.includeTurns,false);
+      return {thread:{id:fields.threadId}};
+    }
+    if (method === 'thread/turns/list') assert.fail('item pages must not hydrate full turns');
+    if (method === 'thread/items/list') return {
+      data:[{turnId:'one',item:{id:params.cursor ? 'older' : 'newer'}}],
+      nextCursor:params.cursor ? null : 'before'
+    };
+    return request(method,params);
+  };
+  const page = await m.dispatch({action:'read',...fields,itemLimit:1});
+  assert.equal(page.thread.turns[0].items[0].id,'newer');
+  assert.equal(page.nextCursor,'before');
+  const earlier = await m.dispatch({action:'read',...fields,itemLimit:1,cursor:page.nextCursor});
+  assert.equal(earlier.thread.turns[0].items[0].id,'older');
+  assert.equal(earlier.nextCursor,null);
+  await assert.rejects(m.dispatch({action:'read',...fields,itemLimit:1,accountId:b.id}),/THREAD_NOT_OWNED/);
+  for (const invalid of [{itemLimit:0},{itemLimit:301},{itemLimit:1,limit:10},{itemLimit:10,cursor:'x'.repeat(4097)}])
+    await assert.rejects(m.dispatch({action:'read',...fields,...invalid}),/INVALID_PAGE/);
+  m.loaded.delete(fields.threadId);
+  await m.dispatch({action:'resume',...fields});
+  await m.dispatch({action:'fork',...fields});
+  for (const method of ['thread/resume','thread/fork'])
+    assert.equal(server.calls.find(c=>c.method===method).params.excludeTurns,true);
+});

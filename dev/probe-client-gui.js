@@ -43,7 +43,14 @@ class Synthetic extends EventEmitter {
     if (method === 'collaborationMode/list') return {data:[{mode:'default'},{mode:'plan'}]};
     if (method === 'thread/start') return {thread:{id:crypto.randomUUID()}};
     if (method === 'thread/read') return {thread:{id:p.threadId,name:'Test thread'}};
-    if (method === 'thread/turns/list') return {data:[]};
+    if (method === 'thread/resume') return {thread:{id:p.threadId,status:{type:'idle'}}};
+    if (method === 'thread/items/list' && this.largeHistory) {
+      const start = Number(p.cursor || 0), end = Math.min(301, start+p.limit);
+      return {data:Array.from({length:end-start}, (_,i) => ({turnId:'single',
+        item:{id:'saved-'+(300-start-i),type:'agentMessage',text:'Svar '+(300-start-i)}})),
+        nextCursor:end<301 ? String(end) : null};
+    }
+    if (method === 'thread/turns/list' || method === 'thread/items/list') return {data:[]};
     if (method === 'turn/start') return {turn:{id:crypto.randomUUID()}};
     return {};
   }
@@ -147,7 +154,8 @@ async function main() {
     const token=pairing.exchange(issued,'Testtelefon');
     await evaluate("[...document.querySelectorAll('dialog button')].find(b=>b.textContent==='Stäng').click(); [...document.querySelectorAll('button')].find(b=>b.textContent==='Parkoppla mobil och hantera enheter').click()");
     await wait("[...document.querySelectorAll('dialog button')].some(b=>b.textContent==='Återkalla')");
-    await evaluate("window.confirm=()=>true; [...document.querySelectorAll('dialog button')].find(b=>b.textContent==='Återkalla').click()");
+    await evaluate("[...document.querySelectorAll('dialog button')].find(b=>b.textContent==='Återkalla').click()");
+    await evaluate("[...document.querySelectorAll('.tenki-confirm-dialog button')].find(b=>b.textContent==='Återkalla').click()");
     for(let i=0;i<50&&pairing.authenticate(token);i++) await sleep(100);
     assert.equal(pairing.authenticate(token),false);
     await evaluate("[...document.querySelectorAll('dialog button')].find(b=>b.textContent==='Stäng').click(); location.hash='client'");
@@ -225,8 +233,15 @@ async function main() {
   assert.equal(await evaluate("new URLSearchParams(location.hash.split('?')[1]).has('thread')"),true);
   await evaluate("history.back()");
   await wait("!!document.querySelector('.client-new')");
+  app.largeHistory=true;
   await evaluate("history.forward()");
   await wait("!!document.querySelector('.client-composer:not([hidden])')");
+  await wait("document.querySelectorAll('.client-history article').length===300");
+  await evaluate("document.querySelector('.client-history > button').click()");
+  await wait("document.querySelectorAll('.client-history article').length===301");
+  assert.deepEqual(await evaluate("[...document.querySelectorAll('.client-history article')].map(a=>a.dataset.messageId)"),
+    Array.from({length:301},(_,i)=>'saved-'+i));
+  app.largeHistory=false;
   assert.equal(manager.turns.get(thread),turn);
   app.emit('notification',{method:'item/started',params:{threadId:thread,turnId:turn,
     item:{id:'user-synthetic',type:'userMessage',content:[{type:'text',text:'Synthetic task'}]}}});
@@ -317,12 +332,27 @@ async function main() {
   await evaluate("document.querySelector('.client-controls select[aria-label=\"Arbetsläge\"]').value='plan'; document.querySelector('.client-composer textarea').value='Planera'; document.querySelector('.client-composer').requestSubmit()");
   for(let i=0;i<100&&!manager.turns.has(thread);i++) await sleep(100);
   assert.equal(app.calls.filter(c=>c.method==='turn/start').at(-1).params.collaborationMode.mode,'plan');
+  app.emit('notification',{method:'item/completed',params:{threadId:thread,turnId:manager.turns.get(thread),
+    item:{type:'plan',id:'plan-test',text:'Testplan'}}});
   app.emit('notification',{method:'turn/completed',params:{threadId:thread,turn:{id:manager.turns.get(thread),status:'completed'}}});
-  await wait("[...document.querySelectorAll('.client-composer button')].some(b=>b.textContent==='Implementera planen'&&!b.hidden)");
-  await evaluate("[...document.querySelectorAll('.client-composer button')].find(b=>b.textContent==='Implementera planen').click()");
-  assert.equal(await evaluate("document.querySelector('.client-controls select[aria-label=\"Arbetsläge\"]').value"),'default');
+  await cdp('Page.reload');
+  await wait("[...document.querySelectorAll('.client-history button')].some(b=>b.textContent==='Implementera planen') && !!document.querySelector('.client-controls select[aria-label=Arbetsläge] option[value=plan]')");
+  await evaluate("[...document.querySelectorAll('.client-history button')].find(b=>b.textContent==='Implementera planen').click()");
+  await wait("!!document.querySelector('.tenki-confirm-dialog[open]')");
+  await evaluate("[...document.querySelectorAll('.tenki-confirm-dialog button')].find(b=>b.textContent==='Implementera').click()");
+  if (process.env.MOBILE_GATEWAY) {
+    // Creating a writable implementation checkout is not on the gateway allowlist.
+    await wait("document.querySelector('#notice')?.textContent.includes('ACTION_NOT_ALLOWED')");
+    assert.equal(manager.turns.has(thread),false);
+  } else {
+    for(let i=0;i<100&&!manager.turns.has(thread);i++) await sleep(100);
+    assert.ok(manager.turns.has(thread));
+    assert.equal(app.calls.filter(c=>c.method==='turn/start').at(-1).params.collaborationMode.mode,'default');
+    app.emit('notification',{method:'turn/completed',params:{threadId:thread,turn:{id:manager.turns.get(thread),status:'completed'}}});
+  }
   await wait("!document.querySelector('[data-compact]')?.disabled");
-  await evaluate("window.confirm=()=>true; document.querySelector('[data-compact]').click()");
+  await evaluate("document.querySelector('[data-compact]').click()");
+  await evaluate("[...document.querySelectorAll('.tenki-confirm-dialog button')].find(b=>b.textContent==='Komprimera').click()");
   for(let i=0;i<50&&!app.calls.some(c=>c.method==='thread/compact/start');i++) await sleep(100);
   assert.ok(app.calls.some(c=>c.method==='thread/compact/start'&&c.params.threadId===thread));
   await wait("!!document.querySelector('.project-nav-group-row .project-nav-icon[aria-label^=Projektmeny]')");
