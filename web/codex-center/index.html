@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Tenki</title>
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/operations.css">
+  <link rel="stylesheet" href="/client.css">
+  <link rel="stylesheet" href="/navigation.css">
+  <script src="/entry.js" defer></script>
+  <script src="/mobile-client.js" defer></script>
+  <link rel="stylesheet" href="/mobile.css">
+</head>
+<body>
+  <button id="mobile-menu" type="button" aria-controls="main-sidebar" aria-expanded="false">☰ Meny</button>
+  <div id="mobile-shade" hidden></div>
+  <div class="shell">
+    <aside class="sidebar" id="main-sidebar">
+      <a class="brand" href="#overview" aria-label="Tenki översikt">
+        <span class="brand-mark">T</span>
+        <span><strong>Tenki</strong><small>Utvecklingsmiljö</small></span>
+      </a>
+      <nav id="navigation" aria-label="Huvudnavigation"></nav>
+      <div id="client-navigation"></div>
+      <div class="sidebar-bottom">
+        <span class="service-dot" id="service-dot"></span>
+        <span id="service-label">Ansluter…</span>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <div>
+          <p class="eyebrow">LOKALT KONTROLLCENTER</p>
+          <h1 id="page-title">Översikt</h1>
+        </div>
+        <div class="topbar-status">
+          <span class="badge" id="mode-badge">Lokal vy</span>
+          <span class="updated" id="updated-at">Hämtar status…</span>
+        </div>
+      </header>
+      <div class="notice hidden" id="notice" role="status"></div>
+      <section id="page" aria-live="polite"></section>
+    </main>
+  </div>
+</body>
+</html>

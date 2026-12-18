@@ -1,0 +1,14 @@
+[Unit]
+Description=Tenki DEV private background notifications
+After=network-online.target
+
+[Service]
+Type=exec
+ExecStart=/usr/bin/env node %h/.local/share/codex-status-dev/current/bin/codex-client-notifier.js
+Restart=on-failure
+RestartSec=10
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=default.target

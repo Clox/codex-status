@@ -10,7 +10,7 @@ $shortcutPath = Join-Path $programs 'Tenki.lnk'
 $powerShell = Join-Path $env:SystemRoot 'System32\WindowsPowerShell\v1.0\powershell.exe'
 
 if (-not (Test-Path -LiteralPath $launcher -PathType Leaf)) {
-    throw "Codex Status launcher not found: $launcher"
+    throw "Tenki launcher not found: $launcher"
 }
 if (-not (Test-Path -LiteralPath $powerShell -PathType Leaf)) {
     throw "Windows PowerShell not found: $powerShell"

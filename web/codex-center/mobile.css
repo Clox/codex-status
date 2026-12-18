@@ -1,0 +1,12 @@
+body.mobile-page{color-scheme:dark;font-family:system-ui,sans-serif;background:#111820;color:#e5eaf0}
+.mobile-page *{box-sizing:border-box}.mobile-page{margin:0;min-height:100dvh}.mobile-page a{color:#8edbc2}
+.mobile-card{width:min(440px,100%);margin:0 auto;padding:32px 20px;display:grid;gap:14px}
+.mobile-mark{display:grid;place-items:center;width:48px;height:48px;border-radius:14px;background:#397b6b;color:white;font-size:26px;font-weight:700}
+.mobile-page h1,.mobile-page p{margin:0;line-height:1.5}.mobile-page form,.mobile-page label{display:grid;gap:10px}.mobile-page label{font-weight:600}
+.mobile-page input,.mobile-page button{font:inherit;min-height:46px;border-radius:8px;padding:10px 12px}
+.mobile-page input{background:#1c2631;border:1px solid #627080;color:inherit;width:100%}
+.mobile-page button{border:0;background:#397b6b;color:white;font-weight:600;cursor:pointer}
+#pair-code{letter-spacing:.12em;text-transform:uppercase}
+#pair-status{min-height:1.5em;color:#e6b57a}
+#mobile-connection{position:fixed;bottom:env(safe-area-inset-bottom,0);left:0;right:0;background:#65431a;color:white;padding:10px 16px;z-index:30;text-align:center}
+#mobile-connection[hidden]{display:none}

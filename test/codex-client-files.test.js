@@ -1,0 +1,60 @@
+'use strict';
+const test=require('node:test'), assert=require('node:assert/strict');
+const fs=require('node:fs'), os=require('node:os'), path=require('node:path');
+const {execFileSync}=require('node:child_process');
+const {readProjectFile,reviewProjectDiff}=require('../lib/codex-client-files');
+test('file preview confines reads to tracked regular UTF-8 files',t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'client-files-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  const repo=path.join(root,'repo');fs.mkdirSync(repo);
+  execFileSync('git',['init','-q',repo]);
+  fs.writeFileSync(path.join(repo,'source.js'),'const a = 1;');
+  fs.writeFileSync(path.join(repo,'.env'),'secret');
+  fs.writeFileSync(path.join(repo,'binary'),Buffer.from([0,1,2]));
+  fs.symlinkSync('/etc/passwd',path.join(repo,'link'));
+  execFileSync('git',['-C',repo,'add','.']);
+  fs.writeFileSync(path.join(repo,'untracked'),'private');
+  assert.equal(readProjectFile(repo,'source.js').text,'const a = 1;');
+  for(const name of ['../outside','/etc/passwd','.git/config','.env','link','binary','untracked'])
+    assert.throws(()=>readProjectFile(repo,name),undefined,name);
+  execFileSync('git',['-C',repo,'-c','user.name=Test','-c','user.email=test@example.test','commit','-qm','seed']);
+  execFileSync('git',['-C',repo,'branch','baseline']);
+  fs.writeFileSync(path.join(repo,'source.js'),'const a = 2;');
+  fs.writeFileSync(path.join(repo,'.env'),'changed-secret');
+  const review=reviewProjectDiff(repo,'baseline');
+  assert.match(review.diff,/const a = 2/); assert.doesNotMatch(review.diff,/changed-secret/);
+  assert.match(review.status,/untracked/);
+});
+test('review excludes sensitive paths from patches and status and returns commit metadata', t => {
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'client-review-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  execFileSync('git',['init','-q',root]);
+  const git=(...args)=>execFileSync('git',['-C',root,...args]);
+  fs.writeFileSync(path.join(root,'safe.js'),'before');
+  fs.writeFileSync(path.join(root,'AUTH.JSON'),'secret');
+  git('add','.'); git('-c','user.name=Test','-c','user.email=test@example.test','commit','-qm','seed');
+  fs.writeFileSync(path.join(root,'safe.js'),'after');
+  fs.writeFileSync(path.join(root,'AUTH.JSON'),'private-change');
+  fs.writeFileSync(path.join(root,'id_ed25519'),'private-key');
+  const review=reviewProjectDiff(root);
+  assert.deepEqual(review.files,['safe.js']);
+  assert.doesNotMatch(review.diff,/private-change/);
+  assert.doesNotMatch(review.status,/AUTH.JSON|id_ed25519/);
+  assert.equal(review.commits[0].title,'seed');
+});
+test('artifact preview allows only tracked bounded files with matching signatures',t=>{
+  const root=fs.mkdtempSync(path.join(os.tmpdir(),'client-artifacts-'));
+  t.after(()=>fs.rmSync(root,{recursive:true,force:true}));
+  execFileSync('git',['init','-q',root]);
+  fs.writeFileSync(path.join(root,'report.pdf'),'%PDF-1.7\nexample');
+  fs.writeFileSync(path.join(root,'fake.png'),'not an image');
+  fs.writeFileSync(path.join(root,'secret.key'),'%PDF-1.7');
+  fs.writeFileSync(path.join(root,'active.svg'),'<svg/>');
+  fs.writeFileSync(path.join(root,'large.pdf'),Buffer.alloc(2*1024*1024+1));
+  execFileSync('git',['-C',root,'add','.']);
+  const {readProjectArtifact}=require('../lib/codex-client-files');
+  const pdf=readProjectArtifact(root,'report.pdf');
+  assert.equal(pdf.mime,'application/pdf');assert.match(pdf.dataUrl,/^data:application\/pdf;base64,/);
+  for(const name of ['fake.png','secret.key','active.svg','large.pdf','../report.pdf'])
+    assert.throws(()=>readProjectArtifact(root,name),undefined,name);
+});

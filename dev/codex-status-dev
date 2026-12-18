@@ -1,0 +1,137 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+base="${HOME}/.local/share/codex-status-dev"
+unit=codex-status-dev.service
+window_unit=codex-status-dev-window.service
+tray_unit=codex-status-dev-tray.service
+client_unit=codex-status-dev-client.service
+url=http://127.0.0.1:8767/
+
+stop_quiescent() {
+  local guard="$base/current/bin/codex-client-maintenance.js"
+  if systemctl --user is-active --quiet "$client_unit"; then
+    [[ -f $guard ]] || { echo 'Aktiv klient saknar underhållslås.' >&2; return 1; }
+    node "$guard" "$base" maintenance-lock || return 1
+  fi
+  systemctl --user stop codex-status-dev-mobile.service "$tray_unit" "$window_unit" "$unit" "$client_unit" 2>/dev/null || true
+  if systemctl --user is-active --quiet "$client_unit"; then
+    [[ ! -f $guard ]] || node "$guard" "$base" maintenance-unlock || true
+    echo 'Klienttjänsten kunde inte stoppas.' >&2; return 1
+  fi
+}
+
+start_tray() {
+  if systemctl --user is-active --quiet "$tray_unit" || [[ -z ${DISPLAY:-} ]]; then return; fi
+  # The tray reads only the local DEV API and writes its notification history in DEV state.
+  systemd-run --user --quiet --collect --unit="$tray_unit" --property=Type=exec \
+    --setenv=GSETTINGS_BACKEND=memory --setenv="XDG_CACHE_HOME=$base/state/tray-cache" \
+    /usr/bin/bwrap --die-with-parent --ro-bind / / --bind "$base/state" "$base/state" \
+    --dev /dev --proc /proc /usr/bin/python3 "$base/current/bin/codex-center-dev-tray.py" || true
+}
+
+start_client() {
+  if systemctl --user is-active --quiet "$client_unit"; then return; fi
+  local binary
+  binary=$(PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin:$PATH" command -v codex) || { printf 'Codex saknas i PATH.\n' >&2; return 1; }
+  systemd-run --user --quiet --collect --unit="$client_unit" --property=Type=exec \
+    --setenv="CODEX_CLIENT_ROOT=$base/state/client" --setenv="CODEX_CENTER_STORE=$base/state/store.json" \
+    --setenv="CODEX_STATUS_DEV_BASE=$base" --setenv="CODEX_CLIENT_BINARY=$binary" "$dev_node" "$base/current/bin/codex-client-daemon.js"
+}
+
+start_service() {
+  source "$base/environment.sh"
+  start_client
+  if ! systemctl --user is-active --quiet "$unit"; then
+    # The host filesystem is read-only except for this DEV state directory.
+    source "$base/environment.sh"
+    systemd-run --user --quiet --collect --unit="$unit" --property=Type=exec \
+      --setenv="HOME=$HOME" --setenv="XDG_CONFIG_HOME=$dev_config_home" \
+      --setenv="XDG_CACHE_HOME=$dev_cache_home" --setenv="XDG_DATA_HOME=$dev_data_home" \
+      --setenv="CODEX_HOME=$dev_codex_home" --setenv="dev_node=$dev_node" \
+      /bin/bash "$base/current/bin/codex-center-dev-run"
+  fi
+  for ((attempt=0; attempt<120; attempt++)); do
+    if [[ $(curl --silent --fail --max-time 1 "${url}api/bootstrap" 2>/dev/null || true) == *'"sourceReadOnly":true'* ]] && systemctl --user is-active --quiet "$unit"; then start_tray; return; fi
+    if ! systemctl --user is-active --quiet "$unit"; then break; fi
+    sleep 1
+  done
+  printf 'DEV-tjänsten kunde inte starta. Se journalctl --user -u %s\n' "$unit" >&2
+  return 1
+}
+
+case "${1:-open}" in
+  start) start_service ;;
+  mobile)
+    start_service
+    source "$base/environment.sh"
+    exec "$dev_node" "$base/current/bin/codex-mobile-gateway.js" serve "$base/state/mobile"
+    ;;
+  mobile-init|mobile-code)
+    source "$base/environment.sh"
+    if [[ ${1:-} == mobile-init ]]; then
+      exec "$dev_node" "$base/current/bin/codex-mobile-gateway.js" init "$base/state/mobile" "${2:?Ange HTTPS-origin}"
+    else
+      exec "$dev_node" "$base/current/bin/codex-mobile-gateway.js" pairing-code "$base/state/mobile"
+    fi
+    ;;
+  activate-pending)
+    release=${2:?Ange release-id}
+    [[ $release =~ ^release\.[A-Za-z0-9]+$ ]] || { echo 'Ogiltigt release-id.' >&2; exit 64; }
+    mobile_active=0
+    if systemctl --user is-active --quiet codex-status-dev-mobile.service; then mobile_active=1; fi
+    /bin/bash "$base/current/bin/codex-release-activate.sh" "$base" "$release"
+    start_service
+    if (( mobile_active )); then systemctl --user start codex-status-dev-mobile.service; fi
+    ;;
+  open|focus)
+    fragment=''
+    if [[ ${1:-open} == focus ]]; then
+      fragment=${2:-}
+      [[ $fragment =~ ^(threads|tasks|projects|worktrees)\?[a-zA-Z0-9_%=\&.-]+$ ]] || exit 64
+      url="${url}#${fragment}"
+    fi
+    start_service
+    if [[ -z $fragment ]] && command -v wmctrl >/dev/null && wmctrl -a 'Tenki DEV' 2>/dev/null; then exit 0; fi
+    browser=''
+    for candidate in google-chrome chromium chromium-browser microsoft-edge; do
+      if command -v "$candidate" >/dev/null 2>&1; then browser=$(command -v "$candidate"); break; fi
+    done
+    if [[ -n $browser ]]; then
+      if systemctl --user is-active --quiet "$window_unit"; then
+        "$browser" --user-data-dir="$base/browser" --app="$url" >/dev/null 2>&1 &
+      else
+        systemd-run --user --quiet --collect --unit="$window_unit" --property=Type=exec \
+          "$browser" --user-data-dir="$base/browser" --no-first-run --app="$url"
+      fi
+    else
+      xdg-open "$url" >/dev/null 2>&1 &
+    fi
+    ;;
+  stop)
+    stop_quiescent
+    ;;
+  rollback)
+    previous=$(readlink -f "$base/previous" || true)
+    current=$(readlink -f "$base/current" || true)
+    [[ $previous == "$base"/releases/release.* && -x $previous/launcher && -n $current ]] || {
+      printf 'Ingen tidigare DEV-version finns.\n' >&2; exit 1;
+    }
+    stop_quiescent
+    install -m 0755 "$previous/launcher" "$base/bin/.launcher-next"
+    ln -sfn "$previous" "$base/current"
+    ln -sfn "$current" "$base/previous"
+    mv -T "$base/bin/.launcher-next" "$base/bin/codex-status-dev"
+    printf 'Tidigare DEV-version återställd. Starta Tenki DEV igen.\n'
+    ;;
+  cli)
+    shift
+    source "$base/environment.sh"
+    exec /usr/bin/bwrap --die-with-parent --ro-bind / / --bind "$base/state" "$base/state" \
+      --tmpfs /tmp --dev /dev --proc /proc --unsetenv NODE_OPTIONS --unsetenv LD_PRELOAD \
+      --setenv CODEX_CENTER_DEV 1 --setenv CODEX_CENTER_STORE "$base/state/store.json" \
+      --setenv GIT_OPTIONAL_LOCKS 0 "$dev_node" "$base/current/bin/codex-center" "$@"
+    ;;
+  status) systemctl --user status --no-pager "$unit" ;;
+  *) printf 'Usage: %s {open|start|stop|status|cli|focus|rollback|activate-pending RELEASE}\n' "$0" >&2; exit 64 ;;
+esac

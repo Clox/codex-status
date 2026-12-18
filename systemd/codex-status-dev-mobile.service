@@ -1,0 +1,13 @@
+[Unit]
+Description=Tenki DEV private mobile gateway
+After=network-online.target
+
+[Service]
+Type=exec
+ExecStart=%h/.local/share/codex-status-dev/bin/codex-status-dev mobile
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

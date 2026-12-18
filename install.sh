@@ -5,12 +5,14 @@ script_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 bin_source="$script_dir/bin"
 lib_source="$script_dir/lib"
 systemd_source="$script_dir/systemd"
+web_source="$script_dir/web/codex-center"
 local_bin="$HOME/.local/bin"
 local_lib="$HOME/.local/lib"
 applications_dir="$HOME/.local/share/applications"
 config_dir="${XDG_CONFIG_HOME:-$HOME/.config}/codex-account-switcher"
 config_file="$config_dir/accounts.conf"
 systemd_user_dir="$HOME/.config/systemd/user"
+center_web_dir="$HOME/.local/share/codex-status/control-center/web"
 backup_dir="$HOME/.local/state/codex-auth-setup-backups/$(date +%Y%m%d-%H%M%S)"
 mode=${1:---verify}
 
@@ -29,11 +31,12 @@ fail() {
 # systemd enabled/active states. Verification is the default operation.
 payload_files() {
   local source_dir source_file destination_dir
-  for source_dir in "$bin_source" "$lib_source" "$systemd_source"; do
+  for source_dir in "$bin_source" "$lib_source" "$systemd_source" "$web_source"; do
     case "$source_dir" in
       "$bin_source") destination_dir=$local_bin ;;
       "$lib_source") destination_dir=$local_lib ;;
-      *) destination_dir=$systemd_user_dir ;;
+      "$systemd_source") destination_dir=$systemd_user_dir ;;
+      *) destination_dir=$center_web_dir ;;
     esac
     for source_file in "$source_dir"/*; do
       [[ -f $source_file ]] || continue
@@ -64,6 +67,25 @@ if [[ $mode == --verify || $mode == --update ]]; then
       mv -f -- "$temporary_file" "$destination_file"
     fi
   done < <(payload_files)
+  center_desktop="$applications_dir/codex-status-center.desktop"
+  center_desktop_expected=$(printf '[Desktop Entry]\nType=Application\nName=Tenki Center\nComment=Gemensam lokal översikt för Codex och worktrees\nExec=%s\nTerminal=false\nCategories=Development;Utility;\n' \
+    "$local_bin/codex-center-open")
+  if [[ ! -f $center_desktop ]] || [[ $(<"$center_desktop") != "$center_desktop_expected" ]]; then
+    changed=$((changed + 1))
+    printf '%s: %s\n' "${mode#--}" "$center_desktop"
+    if [[ $mode == --update ]]; then
+      if [[ -e $center_desktop ]]; then
+        backup_target="$backup_dir/${center_desktop#"$HOME"/}"
+        mkdir -p -- "${backup_target%/*}"
+        cp -a -- "$center_desktop" "$backup_target"
+      fi
+      mkdir -p -- "$applications_dir"
+      temporary_file=$(mktemp "${center_desktop}.install.XXXXXXXX")
+      printf '%s\n' "$center_desktop_expected" >"$temporary_file"
+      chmod 0644 "$temporary_file"
+      mv -f -- "$temporary_file" "$center_desktop"
+    fi
+  fi
   if [[ $mode == --update && -f $config_dir/status-preferences.json ]] &&
     node -e 'try { process.exit(require(process.argv[1]).autoMode === "DESKTOP" ? 0 : 1); } catch { process.exit(1); }' \
       "$config_dir/status-preferences.json"; then
@@ -170,6 +192,8 @@ backup_if_present "$local_bin/codex-turn-observer"
 backup_if_present "$local_bin/codex-manual-resume"
 backup_if_present "$local_bin/codex-vscode-normalize"
 backup_if_present "$local_bin/codex-reset-credits-refresh"
+backup_if_present "$local_bin/codex-center"
+backup_if_present "$local_bin/codex-center-open"
 backup_if_present "$local_lib/codex-account-ranking.js"
 backup_if_present "$local_lib/codex-attention-policy.js"
 backup_if_present "$local_lib/codex-account-state.js"
@@ -201,15 +225,32 @@ backup_if_present "$local_lib/codex-turn-continuation.js"
 backup_if_present "$local_lib/codex-manual-resume.js"
 backup_if_present "$local_lib/codex-vscode-normalize.js"
 backup_if_present "$local_lib/codex-usage-format.js"
+backup_if_present "$local_lib/codex-center-store.js"
+backup_if_present "$local_lib/codex-center.js"
+backup_if_present "$local_lib/codex-center-git.js"
+backup_if_present "$local_lib/codex-center-threads.js"
+backup_if_present "$local_lib/codex-center-accounts.js"
+backup_if_present "$local_lib/codex-center-queue.js"
+backup_if_present "$local_lib/codex-center-service.js"
+# The center imports additional modules and styles. Preserve any previous
+# copies before installing the complete payload on a fresh setup.
+for source_file in "$lib_source"/*; do
+  [[ -f $source_file ]] && backup_if_present "$local_lib/${source_file##*/}"
+done
+for source_file in "$web_source"/*; do
+  [[ -f $source_file ]] && backup_if_present "$center_web_dir/${source_file##*/}"
+done
 for account_number in 1 2 3; do
   backup_if_present "$applications_dir/codex-account${account_number}.desktop"
 done
 backup_if_present "$applications_dir/codex-usage-watch.desktop"
+backup_if_present "$applications_dir/codex-status-center.desktop"
 backup_if_present "$systemd_user_dir/codex-five-hour-activation.service"
 backup_if_present "$systemd_user_dir/codex-five-hour-activation.timer"
 backup_if_present "$systemd_user_dir/codex-auto-continue.service"
 backup_if_present "$systemd_user_dir/codex-auto-continue.timer"
 backup_if_present "$systemd_user_dir/codex-turn-observer.service"
+backup_if_present "$systemd_user_dir/codex-center.service"
 
 install -m 0755 "$bin_source/codex-account" "$local_bin/codex-account"
 install -m 0755 "$bin_source/codex-instance" "$local_bin/codex-instance"
@@ -238,6 +279,8 @@ install -m 0755 "$bin_source/codex-turn-observer" "$local_bin/codex-turn-observe
 install -m 0755 "$bin_source/codex-manual-resume" "$local_bin/codex-manual-resume"
 install -m 0755 "$bin_source/codex-vscode-normalize" "$local_bin/codex-vscode-normalize"
 install -m 0755 "$bin_source/codex-reset-credits-refresh" "$local_bin/codex-reset-credits-refresh"
+install -m 0755 "$bin_source/codex-center" "$local_bin/codex-center"
+install -m 0755 "$bin_source/codex-center-open" "$local_bin/codex-center-open"
 install -m 0644 "$lib_source/codex-account-ranking.js" "$local_lib/codex-account-ranking.js"
 install -m 0644 "$lib_source/codex-attention-policy.js" "$local_lib/codex-attention-policy.js"
 install -m 0644 "$lib_source/codex-account-state.js" "$local_lib/codex-account-state.js"
@@ -269,12 +312,29 @@ install -m 0644 "$lib_source/codex-turn-continuation.js" "$local_lib/codex-turn-
 install -m 0644 "$lib_source/codex-manual-resume.js" "$local_lib/codex-manual-resume.js"
 install -m 0644 "$lib_source/codex-vscode-normalize.js" "$local_lib/codex-vscode-normalize.js"
 install -m 0644 "$lib_source/codex-usage-format.js" "$local_lib/codex-usage-format.js"
+install -m 0644 "$lib_source/codex-center-store.js" "$local_lib/codex-center-store.js"
+install -m 0644 "$lib_source/codex-center.js" "$local_lib/codex-center.js"
+install -m 0644 "$lib_source/codex-center-git.js" "$local_lib/codex-center-git.js"
+install -m 0644 "$lib_source/codex-center-threads.js" "$local_lib/codex-center-threads.js"
+install -m 0644 "$lib_source/codex-center-accounts.js" "$local_lib/codex-center-accounts.js"
+install -m 0644 "$lib_source/codex-center-queue.js" "$local_lib/codex-center-queue.js"
+install -m 0644 "$lib_source/codex-center-service.js" "$local_lib/codex-center-service.js"
 install -m 0644 "$lib_source/codex-problems.js" "$local_lib/codex-problems.js"
 install -m 0644 "$systemd_source/codex-five-hour-activation.service" "$systemd_user_dir/codex-five-hour-activation.service"
 install -m 0644 "$systemd_source/codex-five-hour-activation.timer" "$systemd_user_dir/codex-five-hour-activation.timer"
 install -m 0644 "$systemd_source/codex-auto-continue.service" "$systemd_user_dir/codex-auto-continue.service"
 install -m 0644 "$systemd_source/codex-auto-continue.timer" "$systemd_user_dir/codex-auto-continue.timer"
 install -m 0644 "$systemd_source/codex-turn-observer.service" "$systemd_user_dir/codex-turn-observer.service"
+install -m 0644 "$systemd_source/codex-center.service" "$systemd_user_dir/codex-center.service"
+mkdir -p "$center_web_dir"
+for source_file in "$lib_source"/*; do
+  [[ -f $source_file ]] || continue
+  install -m 0644 "$source_file" "$local_lib/${source_file##*/}"
+done
+for source_file in "$web_source"/*; do
+  [[ -f $source_file ]] || continue
+  install -m 0644 "$source_file" "$center_web_dir/${source_file##*/}"
+done
 
 escape_config_value() {
   printf '%q' "$1"
@@ -388,7 +448,19 @@ status_desktop="$applications_dir/codex-usage-watch.desktop"
 } >"$status_desktop"
 chmod 0644 "$status_desktop"
 
-printf '\nInstalled account switchers and status window.\n'
+center_desktop="$applications_dir/codex-status-center.desktop"
+{
+  printf '[Desktop Entry]\n'
+  printf 'Type=Application\n'
+  printf 'Name=Tenki Center\n'
+  printf 'Comment=Gemensam lokal översikt för Codex och worktrees\n'
+  printf 'Exec=%s\n' "$local_bin/codex-center-open"
+  printf 'Terminal=false\n'
+  printf 'Categories=Development;Utility;\n'
+} >"$center_desktop"
+chmod 0644 "$center_desktop"
+
+printf '\nInstalled account switchers and local status windows.\n'
 printf 'Local backup: %s\n' "$backup_dir"
 printf 'Private configuration: %s\n' "$config_file"
 printf 'Run "codex-auth config auto disable" for the stable restart workflow.\n'

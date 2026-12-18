@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)
+exec /bin/bash "$source_dir/bin/codex-release-activate.sh" "$HOME/.local/share/codex-status-dev" staged

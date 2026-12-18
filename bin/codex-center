@@ -1,0 +1,227 @@
+#!/usr/bin/env node
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { defaultStorePath, readStore, writeStore } = require(path.join(__dirname, '..', 'lib', 'codex-center-store'));
+const center = require(path.join(__dirname, '..', 'lib', 'codex-center'));
+const { projectWorktrees } = require(path.join(__dirname, '..', 'lib', 'codex-center-git'));
+const { readyTasks, createQuireAdapter } = require(path.join(__dirname, '..', 'lib', 'codex-center-queue'));
+const { buildSnapshot, createCenterServer } = require(path.join(__dirname, '..', 'lib', 'codex-center-service'));
+const { verifyObservedOwner } = require(path.join(__dirname, '..', 'lib', 'codex-center-coordination'));
+const { readThreads } = require(path.join(__dirname, '..', 'lib', 'codex-center-threads'));
+const { recordHook } = require(path.join(__dirname, '..', 'lib', 'codex-center-hooks'));
+const { guardReservation } = require(path.join(__dirname, '..', 'lib', 'codex-center-operations'));
+const { openInstance, locations } = require(path.join(__dirname, '..', 'lib', 'codex-instances'));
+
+function parseArgs(values) {
+  const positional = [];
+  const flags = {};
+  for (let index = 0; index < values.length; index += 1) {
+    const value = values[index];
+    if (!value.startsWith('--')) { positional.push(value); continue; }
+    const name = value.slice(2);
+    if (['read-only', 'no-observe', 'observe'].includes(name)) { flags[name] = true; continue; }
+    const next = values[index + 1];
+    if (next == null || next.startsWith('--')) throw new Error(`OPTION_VALUE_REQUIRED:${name}`);
+    if (name === 'depends-on' || name === 'thread-id' || name === 'protected-branch') {
+      (flags[name] ||= []).push(next);
+    } else flags[name] = next;
+    index += 1;
+  }
+  return { positional, flags };
+}
+
+function output(value) {
+  process.stdout.write(`${JSON.stringify(value, null, 2)}\n`);
+}
+
+function usage() {
+  return [
+    'Usage: codex-center COMMAND',
+    '  init',
+    '  serve [--port PORT] [--read-only] [--observe|--no-observe]',
+    '  status',
+    '  project add --id ID --name NAME --path PATH [--dev-branch REF] [--prod-branch REF] [--protected-branch REF]',
+    '  project list',
+    '  worktree register --project PROJECT_ID --path PATH [--base-branch REF] [--task TASK_ID] [--thread-id THREAD_ID]',
+    '  worktree list',
+    '  task add --id ID --project PROJECT_ID --title TITLE [--quire-id ID] [--depends-on TASK_ID]',
+    '  task list | task link-thread TASK_ID THREAD_ID | task assign-worktree TASK_ID WORKTREE_ID',
+    '  task status TASK_ID STATUS [--confirm "DONE TASK_ID"|--confirm "CANCEL TASK_ID"]',
+    '  reserve WORKTREE_ID [--task TASK_ID] [--thread-id THREAD_ID] [--instance INSTANCE_ID]',
+    '  resume TASK_ID [--thread-id THREAD_ID] [--instance INSTANCE_ID]',
+    '  check-in RESERVATION_ID | review RESERVATION_ID --reason TEXT',
+    '  release RESERVATION_ID --confirm RESERVATION_ID',
+    '  coordinate --intent read|write --project ID --thread-id ID --instance ID [--task ID --title TITLE --worktree ID]',
+    '  hook-record --instance ID  (JSON on stdin, explicit store required)',
+    '  capabilities | diagnostics',
+    '  queue',
+    '  integration record --project ID --target REF --revision SHA --state integrated|not-integrated|unknown --source SOURCE',
+    '  deployment record --project ID --environment DEV|PROD --revision SHA --state STATE --source SOURCE',
+    '  quire-simulate --tasks-file PATH',
+    '  cleanup-preview',
+    '  open-instance INSTANCE_ID',
+  ].join('\n');
+}
+
+async function serve(flags, storePath) {
+  const port = flags.port == null ? 8766 : Number(flags.port);
+  if (!Number.isInteger(port) || port < 0 || port > 65535) throw new Error('INVALID_PORT');
+  const service = createCenterServer({ port, readOnly: flags['read-only'] === true,
+    observe: flags.observe === true || (!flags['read-only'] && flags['no-observe'] !== true), storePath });
+  const address = await service.listen();
+  process.stdout.write(`Tenki control center: ${address}\n`);
+  process.stdout.write(`Mode: ${flags['read-only'] ? 'read-only' : 'local actions enabled'}; ` +
+    `${service.server.listening && (flags.observe || (!flags['read-only'] && !flags['no-observe'])) ? 'background observer enabled' : 'background observer disabled'}\n`);
+  const close = async () => { await service.close(); process.exit(0); };
+  process.once('SIGINT', close);
+  process.once('SIGTERM', close);
+}
+
+async function main() {
+  const [command = 'help', subcommand, ...tail] = process.argv.slice(2);
+  const nested = ['project', 'worktree', 'task'].includes(command);
+  const { positional, flags } = parseArgs(nested ? tail : [...(subcommand ? [subcommand] : []), ...tail]);
+  const commandName = command === 'help' ? 'help' : command;
+  const storePath = process.env.CODEX_CENTER_STORE || defaultStorePath();
+  const [first, second] = positional;
+  if (process.env.CODEX_CENTER_DEV === '1') {
+    const allowed = (command === 'task' && ['add', 'list', 'link-thread', 'assign-worktree', 'status'].includes(subcommand)) ||
+      (command === 'project' && subcommand === 'list') || (command === 'worktree' && subcommand === 'list') ||
+      ['queue', 'reserve', 'resume', 'check-in', 'review', 'release', 'help', 'coordinate', 'hook-record', 'capabilities', 'diagnostics'].includes(command);
+    if (!allowed) throw new Error('DEV_COMMAND_DISABLED');
+    if (command === 'reserve') guardReservation(storePath, first);
+    if (command === 'resume') {
+      const task = readStore(storePath).tasks.find(item => item.id === first);
+      if (!task?.worktreeId) throw new Error('TASK_HAS_NO_REGISTERED_WORKTREE');
+      guardReservation(storePath, task.worktreeId);
+    }
+  }
+
+  if (commandName === 'help' || commandName === '--help') return process.stdout.write(`${usage()}\n`);
+  if (commandName === 'capabilities') return output(require('../lib/codex-center-capabilities').CAPABILITIES);
+  if (commandName === 'diagnostics') {
+    const store = readStore(storePath);
+    return output({ validStore: true, projects: store.projects.length, tasks: store.tasks.length,
+      activeReservations: store.reservations.filter(r => ['active', 'needs-review'].includes(r.status)).length,
+      reviewRequired: store.reservations.filter(r => r.status === 'needs-review').map(r => r.id) });
+  }
+  if (commandName === 'hook-record') {
+    if (!process.env.CODEX_CENTER_STORE) throw new Error('HOOK_STORE_REQUIRED');
+    let input = '';
+    for await (const chunk of process.stdin) {
+      input += chunk;
+      if (input.length > 1024 * 1024) throw new Error('HOOK_INPUT_TOO_LARGE');
+    }
+    recordHook(storePath, flags.instance, JSON.parse(input));
+    return process.stdout.write('{}\n');
+  }
+  if (commandName === 'coordinate') {
+    const owner = { threadId: flags['thread-id']?.[0] || process.env.CODEX_THREAD_ID,
+      instanceId: flags.instance || process.env.CODEX_SELECTED_INSTANCE_ID };
+    const threads = readThreads({ storePath }).threads;
+    verifyObservedOwner({ ...owner, projectId: flags.project }, threads, readStore(storePath));
+    return output(center.coordinateWork({ ...owner, intent: flags.intent, projectId: flags.project,
+      taskId: flags.task, title: flags.title, worktreeId: flags.worktree }, storePath,
+      { guard: id => guardReservation(storePath, id) }));
+  }
+  if (commandName === 'init') {
+    const store = readStore(storePath);
+    writeStore(storePath, store);
+    return output({ initialized: true, path: storePath, version: store.version });
+  }
+  if (commandName === 'serve') return serve(flags, storePath);
+  if (commandName === 'status') return output(buildSnapshot({ loc: locations(), storePath }));
+  if (commandName === 'project' && subcommand === 'list') return output(readStore(storePath).projects);
+  if (commandName === 'project' && subcommand === 'add') {
+    return output(center.addProject({ id: flags.id, name: flags.name, path: flags.path,
+      developmentBranch: flags['dev-branch'], productionBranch: flags['prod-branch'],
+      protectedBranches: flags['protected-branch'] || [] }, storePath));
+  }
+  if (commandName === 'worktree' && subcommand === 'register') {
+    return output(center.registerWorktree({ projectId: flags.project, path: flags.path,
+      baseBranch: flags['base-branch'], taskId: flags.task, codexThreadIds: flags['thread-id'] || [] }, storePath));
+  }
+  if (commandName === 'worktree' && subcommand === 'list') {
+    return output(projectWorktrees({ filename: storePath, includeDiskUsage: process.env.CODEX_CENTER_DEV !== '1' }));
+  }
+  if (commandName === 'task' && subcommand === 'add') {
+    return output(center.createTask({ id: flags.id, projectId: flags.project, title: flags.title,
+      description: flags.description || '', quireId: flags['quire-id'] || null,
+      priority: flags.priority || 'normal', dependsOn: flags['depends-on'] || [],
+      origin: process.env.CODEX_CENTER_DEV === '1' ? 'cli' : 'manual' }, storePath));
+  }
+  if (commandName === 'task' && subcommand === 'list') return output(readStore(storePath).tasks);
+  if (commandName === 'task' && subcommand === 'link-thread') {
+    return output(center.linkTaskThread(first, second, storePath));
+  }
+  if (commandName === 'task' && subcommand === 'assign-worktree') {
+    return output(center.assignTaskWorktree(first, second, storePath));
+  }
+  if (commandName === 'task' && subcommand === 'status') {
+    return output(center.setTaskStatus(first, second, { confirmation: flags.confirm,
+      reason: flags.reason, actor: process.env.CODEX_THREAD_ID || 'local-user' }, storePath));
+  }
+  if (commandName === 'reserve') {
+    return output(center.reserveWorktree({ worktreeId: first, taskId: flags.task || null,
+      owner: { threadId: flags['thread-id']?.[0] || process.env.CODEX_THREAD_ID || null,
+        instanceId: flags.instance || process.env.CODEX_SELECTED_INSTANCE_ID || null } }, storePath));
+  }
+  if (commandName === 'resume') {
+    return output(center.resumeTask(first, { threadId: flags['thread-id']?.[0] || process.env.CODEX_THREAD_ID || null,
+      instanceId: flags.instance || process.env.CODEX_SELECTED_INSTANCE_ID || null }, storePath));
+  }
+  if (commandName === 'check-in') {
+    return output(center.confirmReservation(first, storePath));
+  }
+  if (commandName === 'review') {
+    return output(center.flagReservationForReview(first, flags.reason, storePath));
+  }
+  if (commandName === 'release') {
+    return output(center.releaseReservation(first, flags.confirm,
+      process.env.CODEX_THREAD_ID || 'local-user', storePath));
+  }
+  if (commandName === 'queue') {
+    const store = readStore(storePath);
+    return output(readyTasks(store.tasks, store.reservations));
+  }
+  if (commandName === 'integration' && first === 'record') {
+    return output(center.recordIntegration({ projectId: flags.project, worktreeId: flags.worktree || null,
+      targetBranch: flags.target, revision: flags.revision, state: flags.state,
+      source: flags.source, note: flags.note }, storePath));
+  }
+  if (commandName === 'deployment' && first === 'record') {
+    return output(center.recordDeployment({ projectId: flags.project, environment: flags.environment,
+      revision: flags.revision || null, state: flags.state, source: flags.source,
+      observedAt: flags['observed-at'] || null, note: flags.note }, storePath));
+  }
+  if (commandName === 'quire-simulate') {
+    if (!flags['tasks-file']) throw new Error('QUIRE_SIMULATION_TASKS_FILE_REQUIRED');
+    const fixture = JSON.parse(fs.readFileSync(flags['tasks-file'], 'utf8'));
+    if (!Array.isArray(fixture)) throw new Error('QUIRE_SIMULATION_FIXTURE_INVALID');
+    const adapter = createQuireAdapter({ mode: 'simulation', tasks: fixture });
+    return output({ mode: adapter.mode, tasks: await adapter.listReadyTasks(), remoteMutation: false });
+  }
+  if (commandName === 'cleanup-preview') {
+    const scan = projectWorktrees({ filename: storePath, includeDiskUsage: true });
+    return output({ generatedAt: scan.generatedAt,
+      candidates: scan.worktrees.filter(value => value.cleanup.candidateForManualReview)
+        .map(value => ({ ...value, cleanup: { ...value.cleanup, safeToDelete: false } })),
+      nonCandidates: scan.worktrees.filter(value => !value.cleanup.candidateForManualReview).length,
+      deletionImplemented: false, errors: scan.errors });
+  }
+  if (commandName === 'open-instance') {
+    return output(await openInstance(first, locations()));
+  }
+  throw new Error(`UNKNOWN_COMMAND\n${usage()}`);
+}
+
+if (require.main === module) {
+  main().catch(error => {
+    process.stderr.write(`${error.message || 'CODEX_CENTER_FAILED'}\n`);
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { main, parseArgs, usage };
